@@ -1,0 +1,479 @@
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+const root=process.argv[2],out=path.join(root,'out'),prod=path.join(root,'product.json')
+const product=JSON.parse(fs.readFileSync(prod))
+const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
+function transform(name,fn){
+ const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
+ if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)))return
+ const patched=fn(src)
+ if(patched===src)throw Error('Unsupported editor: '+name)
+ fs.writeFileSync(file,patched)
+ product.checksums[name]=crypto.createHash('sha256').update(patched).digest('base64').replace(/=+$/,'')
+}
+function barSource(s){
+ const registry=s.match(/\b(\w+)\.registerCommand\("workbench\.action\./)?.[1]
+ if(!registry)throw Error('Command registry unavailable')
+ return addCodevBar.toString().replaceAll('CODEV_REGISTRY',registry)
+}
+function addCodevBar(bar,commands){
+ const doc=bar.leftContent.ownerDocument
+function installDividerWheel(doc){
+ function onDividerWheel(e){
+  if(!e.deltaY||e.ctrlKey||e.metaKey||e.shiftKey||!e.target.closest?.('.monaco-sash.vertical'))return
+  const aux=doc.querySelector('.part.auxiliarybar')?.getBoundingClientRect()
+  if(!aux?.width||e.clientY<aux.top||e.clientY>aux.bottom)return
+  const x=e.clientX,y=e.clientY
+  const edge=Math.abs(x-aux.left)<6?aux.left-22:Math.abs(x-aux.right)<6?aux.right+22:null
+  if(edge==null)return
+  const area=doc.elementFromPoint(edge,y)?.closest('.part.editor .monaco-editor')
+  const target=area?.querySelector('.editor-scrollable')
+  if(!target)return
+  e.preventDefault()
+  const forwarded=new doc.defaultView.WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:edge,clientY:y,deltaMode:e.deltaMode,deltaX:e.deltaX,deltaY:e.deltaY})
+  // Monaco reads Chromium's legacy wheel deltas first. Synthetic events invert them.
+  for(const key of ['wheelDelta','wheelDeltaX','wheelDeltaY']){
+   if(typeof e[key]==='number')Object.defineProperty(forwarded,key,{value:e[key]})
+  }
+  target.dispatchEvent(forwarded)
+ }
+ doc.addEventListener('wheel',onDividerWheel,{capture:true,passive:false})
+ return ()=>doc.removeEventListener('wheel',onDividerWheel,true)
+}
+
+ bar._register({dispose:installDividerWheel(doc)})
+ const run=(...args)=>commands.executeCommand(...args)
+ const logo=bar.appIcon||doc.createElement('button')
+ if(!bar.appIcon)bar.leftContent.prepend(logo)
+ logo.classList.add('codev-title-update','codev-left')
+ const zh=(doc.documentElement.lang||navigator.language).startsWith('zh')
+ const update=zh?'检查 Codev 更新':'Check for Codev updates'
+ const t=(cn,en)=>zh?cn:en
+ const apiButton=doc.createElement('button')
+ apiButton.className='codev-api-launch'
+ apiButton.title=t('配置第三方模型 API','Configure third-party API')
+ apiButton.setAttribute('aria-label',apiButton.title)
+ apiButton.setAttribute('aria-haspopup','dialog')
+ apiButton.style.cssText='position:relative;z-index:5;align-self:center;display:grid;place-items:center;flex:0 0 28px;height:28px;margin:0 2px 0 auto;padding:0;border:0;border-radius:7px;background:transparent;cursor:pointer;-webkit-app-region:no-drag'
+ function vector(parent,name,attrs){
+  const el=doc.createElementNS('http://www.w3.org/2000/svg',name)
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
+  parent.append(el)
+  return el
+ }
+ const glyph=vector(apiButton,'svg',{viewBox:'0 0 24 24',width:21,height:21,'aria-hidden':'true'})
+ const gradient=vector(vector(glyph,'defs',{}),'linearGradient',{id:'cv-prism',x1:'0',y1:'0',x2:'.8',y2:'1'})
+ ;['#f3ffff','#76edff','#548bff','#c7a0ff'].forEach((color,i)=>vector(gradient,'stop',{offset:[0,.32,.65,1][i],'stop-color':color}))
+ const path=(d,fill,attrs={})=>vector(glyph,'path',{d,fill,...attrs})
+ path('M8 7V3m8 4V3M12 17v4','none',{stroke:'url(#cv-prism)','stroke-linecap':'round','stroke-width':2.5})
+ path('M4 7Q4 6 5 6H19Q20 6 20 7L19 11Q18 17 12 19Q6 17 5 11Z','url(#cv-prism)',{stroke:'#a7cfff','stroke-width':.65})
+ path('M5 7H19L16 9 6 11Z','#ffffff77')
+ path('M6 12L12 18 9 12Z','#164cbb88')
+ path('M14 8L9 13H12L10 17 16 11H13Z','#fff')
+ path('M20 0L21 2.6 24 3.5 21 4.4 20 7 19 4.4 16 3.5 19 2.6Z','#e2faff')
+ apiButton.onmouseenter=()=>{apiButton.style.background='#818afa22';glyph.style.filter='drop-shadow(0 0 3px #68adff88)'}
+ apiButton.onmouseleave=()=>{apiButton.style.background='transparent';glyph.style.filter='none'}
+
+ apiButton.ondblclick=e=>e.stopPropagation()
+ bar.rightContent.prepend(apiButton)
+ bar._register({dispose:()=>apiButton.remove()})
+
+ const make=(parent,tag,cls,text)=>{
+  const el=doc.createElement(tag)
+  el.className=cls
+  if(text)el.textContent=text
+  parent.append(el)
+  return el
+ }
+ const modal=make(bar.rootContainer.closest('.monaco-workbench')||doc.body,'dialog','codev-provider')
+ modal.setAttribute('aria-label',apiButton.title)
+ const head=make(modal,'div','cv-api-head')
+ head.append(glyph.cloneNode(true))
+ make(head,'strong','',t('接口与模型管理','Third-party models'))
+ const exit=make(head,'button','cv-api-close','×')
+ exit.title=t('关闭','Close');exit.setAttribute('aria-label',exit.title)
+ const fields=make(modal,'fieldset','')
+ function control(label,tag,id){
+  const row=make(fields,'label','')
+  make(row,'span','',label)
+  const el=make(row,tag,'')
+  el.id=id;el.spellcheck=false;return el
+ }
+ const provider=control(t('服务接口','Provider'),'select','apiProvider')
+ const base=control(t('API 地址 · 兼容 OpenAI Chat Completions','API URL · OpenAI Chat Completions'),'input','apiBase')
+ base.placeholder='https://api.example.com/v1';base.maxLength=1500
+ const model=control(t('模型 ID','Model ID'),'input','apiModel')
+ model.placeholder='model-id';model.maxLength=160
+
+ const secret=control('API Key','input','apiSecret')
+ fields.insertBefore(secret.parentElement,model.parentElement)
+ secret.type='password';secret.autocomplete='new-password';secret.maxLength=4096
+ const info=make(fields,'div','cv-api-info');info.setAttribute('role','status')
+ const actions=make(fields,'div','cv-api-actions')
+ const test=make(actions,'button','',t('测试连接','Test connection'))
+ const save=make(actions,'button','cv-api-save',t('保存并加载','Save & load'))
+ let catalog=[],sequence=0
+ function hint(text,error=false){info.textContent=text;info.classList.toggle('error',error)}
+ const manage=make(fields,'section','cv-models')
+ fields.insertBefore(manage,model.parentElement)
+ const tools=make(manage,'div','cv-model-tools')
+ const count=make(tools,'strong','')
+ const all=make(tools,'button','',t('全选','All'))
+ const none=make(tools,'button','',t('全不选','None'))
+ const filter=make(manage,'input','')
+ filter.placeholder=t('搜索模型','Search models')
+ const rows=make(manage,'div','cv-model-list')
+ const reveal=make(fields,'button','cv-key-view',t('查看已保存的密钥','View saved key'))
+ fields.insertBefore(reveal,manage)
+ const add=make(model.parentElement,'button','cv-add',t('添加','Add'))
+ model.placeholder=t('输入额外的模型 ID','Additional model ID')
+ const revoke=make(fields,'button','cv-key-view cv-revoke',t('撤销当前工作区的第三方 Agent 授权','Reset workspace API agent permissions'))
+ revoke.onclick=async()=>{
+  try{
+   await run('codev.revokeApiGrants')
+   hint(t('已撤销。后续工具调用将重新请求批准。','Permissions reset. Future operations require approval.'))
+  }catch{hint(t('撤销失败，请重试','Reset failed. Try again.'),true)}
+ }
+ const refreshModels=make(actions,'button','cv-detect',t('检测模型','Detect models'))
+ actions.prepend(refreshModels)
+ let scan=0,delay,ids=[],enabled=new Set(),viewing=false
+ function invalidate(){scan++;clearTimeout(delay);save.disabled=false}
+ function counts(){count.textContent=t('启用模型','Enabled')+'   '+enabled.size+' / '+ids.length}
+ function render(){
+  counts();rows.replaceChildren()
+  manage.hidden=!ids.length
+  filter.hidden=ids.length<6
+  const query=filter.value.trim().toLowerCase()
+  for(const id of ids){
+   if(!id.toLowerCase().includes(query))continue
+   const line=make(rows,'label','cv-model-row')
+   const name=make(line,'span','',id);name.title=id
+   const toggle=make(line,'input','')
+   toggle.type='checkbox';toggle.checked=enabled.has(id)
+   toggle.onchange=()=>{if(toggle.checked)enabled.add(id);else enabled.delete(id);counts()}
+  }
+  if(!rows.childElementCount)make(rows,'span','',t('没有匹配的模型','No matches'))
+ }
+ filter.oninput=render
+ all.onclick=()=>{enabled=new Set(ids);render()}
+ none.onclick=()=>{enabled.clear();render()}
+ function appendModel(){
+  const id=model.value.trim()
+  if(!id)return
+  if(!ids.includes(id))ids.push(id)
+  enabled.add(id);model.value='';filter.value='';render();rows.scrollTop=rows.scrollHeight
+ }
+ add.onclick=appendModel
+ model.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();appendModel()}}
+ reveal.onclick=async()=>{
+  if(viewing||!provider.value)return
+  viewing=true;invalidate();secret.value='';modal.close()
+  try{await run('codev.providerRequest',{kind:'apiViewKey',provider:provider.value})}
+  finally{viewing=false;if(modal.isConnected&&!modal.open)modal.showModal()}
+ }
+ function select(){
+  invalidate()
+  const item=catalog.find(p=>p.id===provider.value)
+  base.value=item?.base||'';base.readOnly=!!item
+  ids=[...(item?.models||[])];enabled=new Set(ids.filter(id=>!item.disabled?.includes(id)))
+  model.value='';filter.value='';secret.value='';reveal.hidden=!item?.has
+  secret.placeholder=item?.has?t('••••••••    已保存，输入新密钥可替换','••••••••    Saved · enter to replace'):t('可选','Optional')
+  render()
+  hint(t('启用的模型可在「协作」中选择。停用不影响已绑定的角色。','Enabled models appear in Team. Existing assignments are preserved.'))
+ }
+ async function detect(){
+  clearTimeout(delay)
+  const url=base.value.trim(),version=++scan
+  if(!url)return hint(t('请填写接口地址','Enter an API URL'),true)
+  save.disabled=true
+  hint(t('正在读取模型列表…','Loading models…'))
+  try{
+   const result=await run('codev.providerRequest',{kind:'apiDetect',base:url,secret:secret.value,provider:provider.value})
+   if(version!==scan||!modal.open)return
+   if(result.error)return hint(result.error,true)
+   const known=new Set(ids)
+   for(const id of result.providers)if(!known.has(id)){ids.push(id);enabled.add(id)}
+   filter.value='';render()
+   hint(t('检测到 '+result.providers.length+' 个模型，保存后加载已勾选的模型。',result.providers.length+' models found. Save to load selected models.'))
+  }catch{if(version===scan)hint(t('无法检测，可手动填写。','Detection failed. Enter IDs manually.'),true)}
+  finally{if(version===scan)save.disabled=false}
+ }
+ function schedule(){
+  invalidate()
+  hint(t('填好地址和密钥后将自动检测模型。','Models are detected after you enter the URL and key.'))
+  if(base.value.trim()&&secret.value.trim()){save.disabled=true;delay=setTimeout(detect,750)}
+ }
+ base.oninput=()=>{ids=[];enabled.clear();filter.value='';render();schedule()}
+ secret.oninput=schedule
+ refreshModels.onclick=detect
+ provider.onchange=select
+ async function request(kind){
+  if(kind==='apiSave')appendModel()
+  const address=base.value.trim(),name=model.value.trim()||[...enabled][0]||ids[0]
+  if(kind!=='apiList'&&(!address||!name))return hint(t('请填写接口地址和模型 ID','Enter API URL and model ID'),true)
+  clearTimeout(delay);scan++
+  const token=++sequence
+  fields.disabled=true
+  hint(kind==='apiTest'?t('正在测试连接…','Connecting…'):t('正在处理…','Working…'))
+  try{
+   const result=await run('codev.providerRequest',{kind,base:address,model:name,provider:provider.value,secret:secret.value,ids,enabled:[...enabled]})
+   if(token!==sequence)return
+   if(result.error)return hint(result.error,true)
+   if(kind==='apiTest')return hint(t('连接成功','Connected'))
+   catalog=result.providers
+   provider.replaceChildren()
+   make(provider,'option','',t('＋ 添加新接口','＋ New endpoint')).value=''
+   for(const p of catalog)make(provider,'option','',p.base+'   ·   '+p.models.length+t(' 个模型',' models')).value=p.id
+   provider.value=catalog[0]?.id||''
+   select()
+   if(kind==='apiSave')hint(t('已保存，已加载 '+enabled.size+' 个模型。','Saved · '+enabled.size+' models loaded.'))
+  }catch{if(token===sequence)hint(t('无法连接 Codev 配置服务','Codev configuration unavailable'),true)}
+  finally{if(token===sequence){fields.disabled=false;if(kind==='apiList')base.focus()}}
+ }
+ function openProvider(){
+  if(modal.open||viewing)return
+  secret.value='';modal.showModal();request('apiList')
+ }
+ test.onclick=()=>request('apiTest')
+ save.onclick=()=>request('apiSave')
+ exit.onclick=()=>modal.close()
+ modal.onclose=()=>{invalidate();sequence++;secret.value=''}
+ modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();modal.close()}}
+ apiButton.onclick=openProvider
+ bar._register(CODEV_REGISTRY.registerCommand('codev.openApiWindow',openProvider))
+ bar._register({dispose:()=>modal.remove()})
+
+ const approvals=[]
+ let shown=null,closing=false
+ function nextApproval(){
+  if(shown||closing||!approvals.length)return
+  const job=shown=approvals.shift(),data=job.data
+  try{
+   const box=job.box=make(bar.rootContainer.closest('.monaco-workbench')||doc.body,'dialog','codev-provider cv-approval')
+   const title=make(box,'div','cv-api-head')
+   make(title,'span','cv-warn','!')
+   const heading=make(title,'strong','',data.read?t('允许读取并发送？','Allow reading and sharing?'):data.file?t('批准文件修改？','Allow file changes?'):t('允许运行此命令？','Allow this command?'))
+   box.setAttribute('aria-label',heading.textContent)
+   const closeButton=make(title,'button','cv-api-close','×')
+   closeButton.setAttribute('aria-label',t('拒绝并关闭','Decline and close'))
+   make(box,'div','cv-origin',(data.service||'Codex')+'  ·  '+data.name)
+   const section=(label,value,tag='div')=>{
+    if(!value)return
+    make(box,'div','cv-field',label)
+    const body=make(box,tag,'cv-value',value)
+    body.dir='auto'
+    if(tag==='pre')body.tabIndex=0
+   }
+   section(t('工作目录','Working directory'),data.cwd)
+   section(t('请求原因','Reason'),data.reason)
+   section(data.read?t('读取范围','Read access'):t('请求写入范围','Write access'),data.root)
+   section(data.file&&data.service?t('修改前 / 修改后','Before / After'):data.read?t('操作','Operation'):t('完整命令','Command'),data.command,'pre')
+   if(!data.command&&data.file&&!data.root)make(box,'div','cv-origin',t('此请求未提供文件清单。','No file list supplied.'))
+   if(data.batch){
+    const policy=make(box,'div','cv-grant-note')
+    make(policy,'strong','',t('批量授权范围','Batch permissions')+' · '+data.endpoint)
+    make(policy,'div','',t('全部允许包括读取、修改文件和运行命令，结果发送至上方接口。命令使用你的系统权限，可能访问项目外的文件。永久授权限当前项目、接口和模型，可从顶部接口管理撤销。','Full access includes reads, edits and commands. Results go to this provider. Commands can access files outside the project with your system privileges. Permanent access applies to this project, endpoint and model. Reset in API settings.'))
+   }
+   const footer=make(box,'div','cv-api-actions')
+   const no=make(footer,'button','cv-deny',t('拒绝','Decline'))
+   if(data.batch){
+    if(data.read)make(footer,'button','cv-reads',t('永久允许读取','Always allow reads')).onclick=()=>settle(job,'reads')
+    make(footer,'button','cv-task',t('本次任务全部允许','Allow all this task')).onclick=()=>settle(job,'task')
+    const always=make(footer,'button','cv-always',t('永久全部允许','Always allow all'))
+    always.onclick=()=>{
+     if(always.dataset.confirm==='yes')return settle(job,'always')
+     always.dataset.confirm='yes'
+     always.textContent=t('确认永久全部允许','Confirm full access')
+     always.classList.add('confirm')
+    }
+   }
+   const yes=make(footer,'button','cv-api-save',t('仅允许这一次','Allow once'))
+   no.onclick=closeButton.onclick=()=>settle(job,false)
+   yes.onclick=()=>settle(job,true)
+   box.oncancel=e=>{e.preventDefault();settle(job,false)}
+   box.onclose=()=>settle(job,false)
+   box.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();settle(job,false)}}
+   box.showModal();no.focus({preventScroll:true})
+  }catch{settle(job,false)}
+ }
+ function settle(job,allow){
+  if(job!==shown)return
+  shown=null
+  if(job.box){job.box.onclose=null;job.box.close();job.box.remove()}
+  job.resolve(job.data.batch&&['task','reads','always'].includes(allow)?allow:allow===true)
+  queueMicrotask(nextApproval)
+ }
+ bar._register(CODEV_REGISTRY.registerCommand('codev.reviewOperation',(_,data)=>new Promise(resolve=>{
+  if(closing||!data?.id)return resolve(false)
+  approvals.push({data,resolve});nextApproval()
+ })))
+ bar._register(CODEV_REGISTRY.registerCommand('codev.cancelReview',(_,id)=>{
+  const i=approvals.findIndex(j=>j.data.id===id)
+  if(i>=0)approvals.splice(i,1)[0].resolve(false)
+  if(shown&&shown.data.id===id)settle(shown,false)
+ }))
+ bar._register({dispose(){
+  closing=true
+  for(const job of approvals.splice(0))job.resolve(false)
+  if(shown)settle(shown,false)
+ }})
+
+ const card=make(doc.body,'section','codev-version-card')
+ card.hidden=true;card.setAttribute('role','region');card.setAttribute('aria-label',t('Codev 版本','Codev versions'))
+ const header=make(card,'div','cv-head')
+ make(header,'strong','','Codev')
+ const badge=make(header,'span','cv-badge','GitHub')
+ const dismiss=make(header,'button','cv-close','×')
+ dismiss.setAttribute('aria-label',t('收起','Dismiss'))
+ function line(title){
+  const row=make(card,'div','cv-row')
+  make(row,'span','',title)
+  return make(row,'b','','—')
+ }
+ const local=line(t('当前版本','Installed')),latest=line(t('最新版本','Latest release'))
+ const box=make(card,'div','cv-status')
+ const label=make(box,'span','',t('正在检查…','Checking…'))
+ const number=make(box,'b','')
+ const meter=make(card,'progress','cv-meter')
+ meter.max=100;meter.hidden=true;meter.setAttribute('aria-label',t('更新进度','Update progress'))
+ let timer,hide,visible=false,busy=false,manual=false,ignored=false,loading=false,disposed=false
+ function show(){
+  const rect=logo.getBoundingClientRect()
+  card.style.left=Math.max(6,Math.min(rect.left+5,doc.documentElement.clientWidth-270))+'px'
+  card.style.top=(rect.bottom+5)+'px'
+  card.hidden=false
+ }
+ function enter(){clearTimeout(hide);visible=true;ignored=false;show();sync()}
+ function leave(){
+  clearTimeout(hide)
+  hide=setTimeout(()=>{visible=false;if(!busy&&!manual)card.hidden=true},180)
+ }
+ function close(){visible=false;ignored=true;card.hidden=true}
+ function paint(info){
+  const pct=info.percent
+  busy=Number.isFinite(pct)
+  const checking=info.phase==='checking'||!info.latest&&!info.failed
+  const valid=/^\d+\.\d+\.\d+$/.test(info.latest)
+  local.textContent='v'+info.current
+  latest.textContent=valid?'v'+info.latest:checking?t('检查中…','Checking…'):t('暂不可用','Unavailable')
+  logo.setAttribute('aria-label',info.title+' · '+update)
+  logo.classList.toggle('available',!!info.newer)
+  const state=busy?info.phase==='restart'?t('即将重启并恢复窗口','Restarting and restoring windows'):info.phase==='extract'?t('正在校验并解压','Verifying and extracting'):t('正在下载更新','Downloading update')
+   :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成，点击图标重试','Click the icon to retry'):info.newer?t('发现新版，点击图标更新','Click the icon to update'):!valid?t('点击图标重试','Click the icon to retry'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
+  label.textContent=state;badge.textContent=busy?t('更新中','Updating'):'GitHub'
+  meter.hidden=!(busy||checking);number.textContent=busy?pct+'%':''
+  if(busy){meter.value=pct;if(!ignored)show()}else meter.removeAttribute('value')
+  if(!busy&&!manual&&!visible){card.hidden=true;ignored=false}
+ }
+ async function sync(){
+  if(loading||disposed||!logo.isConnected)return
+  clearTimeout(timer);loading=true
+  try{paint(await run('codev.version'))}catch{label.textContent=t('正在连接更新服务…','Connecting to updater…')}
+  finally{loading=false;if(!disposed)timer=setTimeout(sync,busy||manual||visible?300:1800)}
+ }
+ logo.removeAttribute('title');logo.tabIndex=0;logo.setAttribute('role','button');logo.setAttribute('aria-label',update)
+ logo.addEventListener('mouseenter',enter);logo.addEventListener('mouseleave',leave)
+ logo.addEventListener('focus',()=>{if(logo.matches(':focus-visible'))enter()})
+ logo.addEventListener('blur',leave)
+ card.addEventListener('mouseenter',enter);card.addEventListener('mouseleave',leave)
+ dismiss.onclick=close
+ logo.addEventListener('click',async e=>{
+  e.stopPropagation();e.preventDefault();enter()
+  if(manual||busy)return
+  manual=true
+  try{await run('codev.update')}catch{label.textContent=t('无法检查更新','Check failed')}
+  finally{manual=false;sync();if(!logo.matches(':hover')&&!card.matches(':hover'))leave()}
+ },true)
+ logo.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();logo.click()}})
+ const escape=e=>{if(e.key==='Escape'&&!card.hidden)close()}
+ doc.addEventListener('keydown',escape)
+ bar._register({dispose(){disposed=true;clearTimeout(timer);clearTimeout(hide);card.remove();doc.removeEventListener('keydown',escape)}})
+ timer=setTimeout(sync,1300)
+}
+transform(js,s=>{
+ if(s.includes('codev-title-update')){
+  const begin=s.indexOf('function addCodevBar(bar,commands){')
+  const end=s.indexOf('})(this,this.instantiationService.invokeFunction',begin)
+  if(begin<0||end<0)throw Error('Unexpected Codev title bar')
+  return s.slice(0,begin)+barSource(s)+s.slice(end+1)
+ }
+ const command=s.match(/\b(\w+)=\w+\("commandService"\)/)?.[1]
+ const anchor='this.dragRegion=IC(this.rootContainer,E("div.titlebar-drag-region"))'
+ if(!command||!s.includes(anchor))throw Error('Unexpected title bar layout')
+ return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
+})
+const cardCss=`.cv-approval .cv-grant-note{margin:15px 0 0;padding:11px 13px;border-radius:9px;background:#8589cf14;font-size:12px;line-height:1.6}
+.cv-approval .cv-grant-note strong{display:block;margin-bottom:4px;color:var(--vscode-textLink-foreground)}
+.cv-approval .cv-api-actions button{padding:0 11px}
+.cv-approval button.cv-always{color:var(--vscode-editorWarning-foreground,#f2be72)}
+.cv-approval button.cv-always.confirm{outline:1px solid currentColor}
+.codev-provider button.cv-revoke{display:block;margin:12px auto 0;font-size:12px}
+dialog.codev-provider.cv-approval{width:min(690px,94vw);overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.cv-approval .cv-warn{display:grid;place-items:center;border:1px solid #e5ad55;border-radius:50%;width:21px;height:21px;color:#edbd77;font-weight:700}
+.cv-approval .cv-origin{color:var(--vscode-descriptionForeground);margin:10px 0}
+.cv-approval .cv-field{font-size:12px;color:var(--vscode-descriptionForeground);margin:14px 0 4px}
+.cv-approval .cv-value{white-space:pre-wrap;unicode-bidi:plaintext;user-select:text;-webkit-user-select:text}
+.cv-approval pre.cv-value{background:var(--vscode-editor-background);color:var(--vscode-editor-foreground);font:13px/1.6 var(--vscode-editor-font-family,monospace);border:1px solid #84889f40;padding:13px;margin:0;max-height:38vh;overflow:auto;border-radius:9px;overflow-wrap:anywhere;scrollbar-width:thin}
+.cv-approval .cv-api-actions{margin-top:20px;flex-wrap:wrap}
+dialog.codev-provider{width:min(550px,94vw)}
+.codev-provider .cv-models{margin:14px 0;border-block:1px solid #868fad36;padding:10px 0}
+.codev-provider .cv-model-tools,.codev-provider label.cv-model-row{display:flex;align-items:center;gap:8px;margin:0}
+.codev-provider .cv-model-tools strong{margin-right:auto}
+.codev-provider .cv-model-tools button,.codev-provider button.cv-key-view{padding:0 6px;color:var(--vscode-textLink-foreground);background:none;height:26px}
+.codev-provider .cv-model-list{max-height:184px;overflow:auto;margin-top:6px;scrollbar-width:thin}
+.codev-provider label.cv-model-row{cursor:pointer;justify-content:space-between;padding:7px;border-radius:6px}
+.codev-provider label.cv-model-row:hover{background:var(--vscode-list-hoverBackground)}
+.codev-provider .cv-model-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.codev-provider .cv-model-row input{appearance:none;flex:none;width:32px;height:18px;border:none;border-radius:12px;padding:2px;background:#636b7a;cursor:pointer}
+.codev-provider .cv-model-row input:checked{background:#838bdf}
+.codev-provider .cv-model-row input:before{content:'';display:block;width:14px;height:14px;border-radius:50%;background:white;transition:transform .15s}
+.codev-provider .cv-model-row input:checked:before{transform:translateX(14px)}
+.codev-provider label:has(.cv-add){grid-template-columns:minmax(0,1fr) auto}
+.codev-provider label:has(.cv-add) span{grid-column:1/-1}
+.codev-provider .cv-api-save:disabled{opacity:.5}
+.codev-provider [hidden]{display:none!important}
+.codev-provider .cv-api-actions{flex-wrap:wrap}
+.codev-provider .cv-detect{margin-right:auto}
+.codev-provider select option{color:var(--vscode-dropdown-foreground);background:var(--vscode-dropdown-background)}
+dialog.codev-provider{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(550px,94vw);max-height:92vh;padding:24px;border-radius:15px;border:1px solid var(--vscode-widget-border,#404759);box-shadow:0 18px 70px #0007;background:var(--vscode-editorWidget-background,#191d28);color:var(--vscode-foreground,#e7ebf4);font:13px/1.55 var(--vscode-font-family,system-ui);overflow:auto;-webkit-app-region:no-drag}
+.codev-provider::backdrop{background:#05081299;backdrop-filter:blur(3px)}
+.codev-provider .cv-api-head,.codev-provider .cv-api-actions{display:flex;align-items:center;gap:10px}
+.codev-provider .cv-api-head{font-size:17px;margin-bottom:18px}
+.codev-provider fieldset{margin:0;padding:0;border:none;min-width:0}
+.codev-provider label{display:grid;gap:5px;margin-bottom:14px}
+.codev-provider input,.codev-provider select{box-sizing:border-box;width:100%;min-width:0;height:36px;padding:0 10px;font:inherit;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,#41495a);border-radius:7px;user-select:text;-webkit-user-select:text}
+.codev-provider .cv-api-info{opacity:.85;overflow-wrap:anywhere;font-size:12px;margin:6px 0 20px}
+.codev-provider .cv-api-info.error{color:var(--vscode-errorForeground)}
+.codev-provider .cv-api-actions{justify-content:flex-end}
+.codev-provider button{border:0;border-radius:7px;height:34px;padding:0 15px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer}
+.codev-provider button.cv-api-save{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+.codev-provider button.cv-api-close{margin-left:auto;background:none;color:inherit;padding:0;width:28px;font-size:21px}
+.codev-provider button:hover{filter:brightness(1.2)}
+.codev-provider fieldset:disabled{opacity:.65}
+.codev-version-card{position:fixed;z-index:10000;box-sizing:border-box;width:min(262px,calc(100vw - 12px));padding:14px 16px;border-radius:13px;border:1px solid #393d4b;background:#1e2028;color:#eaecf5;box-shadow:0 10px 34px #03061166;font:13px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;-webkit-app-region:no-drag;user-select:none;text-align:left}
+.codev-version-card [hidden],.codev-version-card[hidden]{display:none!important}
+.codev-version-card .cv-head,.codev-version-card .cv-row,.codev-version-card .cv-status{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.codev-version-card .cv-head{margin-bottom:13px;font-size:16px;letter-spacing:-.3px}
+.codev-version-card .cv-badge{margin-right:auto;background:#303346;color:#bfc5fa;font:11px/19px "Segoe UI",sans-serif;letter-spacing:0;padding:1px 8px;border-radius:9px}
+.codev-version-card .cv-close{background:transparent;border:none;color:#acb1bf;font:18px/22px sans-serif;width:22px;padding:0;border-radius:6px;cursor:pointer}
+.codev-version-card .cv-close:hover{background:#343846;color:white}
+.codev-version-card .cv-row{margin-top:7px;color:#b2b6c5}
+.codev-version-card b{font:600 13px/20px Consolas,monospace;color:#eef0fc}
+.codev-version-card .cv-status{margin-top:13px;padding-top:11px;border-top:1px solid #363a46;color:#b7bff7;font-size:12px}
+.codev-version-card .cv-meter{display:block;appearance:none;width:100%;height:6px;margin-top:10px;border:none;border-radius:5px;overflow:hidden}
+.codev-version-card progress::-webkit-progress-bar{background:#353948}
+.codev-version-card progress::-webkit-progress-value{background:#a6adfa;border-radius:5px;transition:width .25s linear}
+.codev-version-card progress:indeterminate{appearance:auto;accent-color:#a6adfa}
+`
+transform(css,s=>s.includes('codev-title-update')?s+cardCss:s+cardCss+`
+.monaco-workbench .part.titlebar .codev-title-update{background:transparent url("../../media/code-icon.svg") center/28px 28px no-repeat!important;border:0!important;position:relative;z-index:5;cursor:pointer!important;width:40px!important;height:100%;padding:0;flex:none;order:-1;-webkit-app-region:no-drag!important}
+.monaco-workbench .part.titlebar .codev-title-update.codev-left{background-size:24px 24px!important}
+.monaco-workbench .part.titlebar .codev-title-update:hover{background-color:#878bd023!important}
+.codev-title-update.available:after{content:"";width:7px;height:7px;position:absolute;right:3px;top:4px;border-radius:100%;background:#b9bbff;box-shadow:0 0 0 2px #17181c}
+`)
+fs.writeFileSync(prod,JSON.stringify(product,null,2))
+const img=fs.readFileSync(path.resolve(__dirname,'../codex-chat/brand.png')).toString('base64')
+const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><image width="128" height="128" href="data:image/png;base64,'+img+'"/></svg>'
+for(const sub of ['media','vs/workbench/browser/media','vs/workbench/browser/parts/editor/media']){
+ const dir=path.join(out,sub)
+ if(fs.existsSync(dir))for(const f of fs.readdirSync(dir))if(/^(vscode-icon|code-icon|letterpress-.*)\.svg$/.test(f))fs.writeFileSync(path.join(dir,f),svg)
+}

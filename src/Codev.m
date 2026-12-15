@@ -2,13 +2,14 @@
 #import <Carbon/Carbon.h>
 static EventHotKeyRef hotKey;
 static NSStatusItem *item;
+static BOOL restore;
 static void launch(void){
  NSString *root=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Codev"];
  NSString *bundle=[[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:@"VSCodium.app"];
  NSString *path=[NSBundle bundleWithPath:bundle].executablePath;
  if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return;}
  NSString *assets=[NSBundle mainBundle].resourcePath;
- if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.3.0"]]){
+ if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.4.0"]]){
   NSTask *initTask=[NSTask new];
   initTask.executableURL=[NSURL fileURLWithPath:path];
   NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
@@ -22,6 +23,7 @@ static void launch(void){
  NSTask *task=[NSTask new];
  task.executableURL=[NSURL fileURLWithPath:path];
  task.arguments=@[@"--user-data-dir",[root stringByAppendingPathComponent:@"data"],@"--extensions-dir",[root stringByAppendingPathComponent:@"extensions"],@"--new-window"];
+ if(restore){task.arguments=[task.arguments subarrayWithRange:NSMakeRange(0,task.arguments.count-1)];restore=NO;}
  NSError *error=nil;
  if(![task launchAndReturnError:&error])[[NSAlert alertWithError:error] runModal];
 }
@@ -64,7 +66,7 @@ int main(void){
  InstallApplicationEventHandler(pressed,1,&type,NULL,NULL);
  [NSUserDefaults.standardUserDefaults registerDefaults:@{@"shortcut":@1}];
  [controller change:[menu itemAtIndex:1+[NSUserDefaults.standardUserDefaults integerForKey:@"shortcut"]]];
- launch();[NSApp run];
+ restore=[NSProcessInfo.processInfo.arguments containsObject:@"--restore"];launch();[NSApp run];
  }
  return 0;
 }

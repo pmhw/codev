@@ -6,7 +6,10 @@ function active(){
   const {DatabaseSync}=require('node:sqlite')
   db=new DatabaseSync(path.join(home,'.codex-global-state.sqlite'),{readOnly:true})
   const r=db.prepare("SELECT value FROM settings WHERE key='desktop-last-route-v1'").all()
-  if(r.length===1)return JSON.parse(r[0].value).route.match(/^\/local\/([a-f0-9-]{36})/i)?.[1]
+  if(r.length!==1)return
+  const value=JSON.parse(r[0].value)
+  const route=typeof value==='string'?value:value?.route
+  if(typeof route==='string')return route.match(/^\/local\/([a-f0-9-]{36})(?:[/?#]|$)/i)?.[1]
  }catch{}finally{db?.close()}
 }
 function running(t){
@@ -48,7 +51,7 @@ function inlineImages(text,cwd,gallery){
  }
  return images
 }
-function asItem(i,gallery,started=false,cwd){
+function asItem(i,gallery,started=false,cwd,details){
  const itemId=i.id
  if(i.type==='userMessage'){
   let text=(i.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n')
@@ -71,24 +74,34 @@ function asItem(i,gallery,started=false,cwd){
    task.action=act?.type
    task.label=act?.name||act?.query||act?.path||''
    task.code=i.exitCode
+   require("./commands").capture(task,i,details)
    break
   }
   case 'fileChange':task.files=(i.changes||[]).map(f=>f.path);break
   case 'webSearch':task.label=i.query||'';break
   case 'dynamicToolCall':case 'mcpToolCall':case 'collabAgentToolCall':
    task.label=typeof i.arguments?.title==='string'?i.arguments.title:i.tool;break
-  case 'imageView':task.label=path.basename(i.path||'');break
+  case 'imageView':{
+   const ref=typeof i.path==='string'?i.path:''
+   task.label=path.basename(ref)
+   if(task.state==='completed'&&ref&&!/^[\\/]{2}/.test(ref)){
+    const file=path.isAbsolute(ref)?ref:cwd?path.resolve(cwd,ref):null
+    const image=file&&gallery?.register({type:'localImage',path:file})
+    if(image)task.images=[image]
+   }
+   break
+  }
   case 'contextCompaction':case 'imageGeneration':case 'enteredReviewMode':case 'exitedReviewMode':case 'subAgentActivity':case 'sleep':break
   default:return
  }
  if(task.label)task.label=String(task.label).slice(0,240)
  return task
 }
-function transcript(thread,gallery){
+function transcript(thread,gallery,details){
  const rows=[]
  for(const turn of thread.turns){
   for(const i of turn.items){
-   const row=asItem(i,gallery,false,thread.cwd)
+   const row=asItem(i,gallery,false,thread.cwd,details)
    if(row)rows.push(row)
   }
   if(turn.error?.message)rows.push({type:'error',text:turn.error.message})

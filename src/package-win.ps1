@@ -10,12 +10,18 @@ tar.exe -xf engine.zip -C engine
 if($LASTEXITCODE){throw 'Engine extraction failed'}
 tar.exe -xf languages.tar.gz -C languages
 if($LASTEXITCODE){throw 'Language extraction failed'}
+npm ci --prefix src --ignore-scripts --no-audit
+if($LASTEXITCODE){throw 'Brand tools missing'}
+node src/icon.mjs
+if($LASTEXITCODE){throw 'Icon build failed'}
+node src/brand.cjs engine/resources/app
+if($LASTEXITCODE){throw 'Title bar build failed'}
 $env:ELECTRON_RUN_AS_NODE='1'
 $check=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 & ./engine/VSCodium.exe "$PWD\bootstrap.cjs" $check | Out-Host
-if(!(Test-Path "$check\.codev-0.3.0")){throw 'Setup failed'}
+if(!(Test-Path "$check\.codev-0.4.0")){throw 'Setup failed'}
 Remove-Item Env:ELECTRON_RUN_AS_NODE
-7z a -tzip -mx=3 Codev-0.3.0-Windows-x64.zip Codev.exe engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
+7z a -tzip -mx=3 Codev-0.4.0-Windows-x64.zip Codev.exe Codev-blue.ico engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
 if($LASTEXITCODE){throw 'Packaging failed'}
-7z t Codev-0.3.0-Windows-x64.zip
+7z t Codev-0.4.0-Windows-x64.zip
 if($LASTEXITCODE){throw 'Verification failed'}

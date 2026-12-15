@@ -1,0 +1,108 @@
+const v=require('vscode'),fs=require('fs'),path=require('path'),crypto=require('crypto')
+const zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
+const cmd=(...args)=>v.commands.executeCommand(...args)
+const folderOf=x=>x?.scheme==='file'?x.fsPath:null
+const valid=p=>{try{return p&&path.isAbsolute(p)&&fs.statSync(p).isDirectory()}catch{return false}}
+function info(dir,at){
+ const has=f=>fs.existsSync(path.join(dir,f))
+ const kinds=[['tsconfig.json','TypeScript'],['package.json','Node.js'],['pyproject.toml','Python'],['requirements.txt','Python'],['go.mod','Go'],['Cargo.toml','Rust'],['pom.xml','Java'],['CMakeLists.txt','C++'],['src/Codev.cs','C#'],['src/Codev.m','Objective-C'],['pubspec.yaml','Flutter']]
+ const stack=[...new Set(kinds.filter(([file])=>has(file)).map(x=>x[1]))].slice(0,3)
+ let branch=''
+ try{
+  let git=path.join(dir,'.git')
+  if(fs.statSync(git).isFile())git=path.resolve(dir,fs.readFileSync(git,'utf8').trim().replace(/^gitdir: /,''))
+  const head=fs.readFileSync(path.join(git,'HEAD'),'utf8').trim()
+  branch=head.startsWith('ref: refs/heads/')?head.slice(16):head.slice(0,8)
+ }catch{}
+ return {dir,name:path.basename(dir)||dir,stack:stack.join(' · '),branch,at}
+}
+module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,changed}){
+ let panel,dirty=false
+ const remember=()=>{
+  const dir=folder()
+  if(dir)return ctx.globalState.update('recent.v1',[{dir,at:Date.now()},...ctx.globalState.get('recent.v1',[]).filter(x=>x.dir!==dir)].slice(0,30))
+ }
+ remember()
+ function start(p,state){
+  panel=p
+  p.iconPath=v.Uri.joinPath(ctx.extensionUri,'brand.png')
+  const web=p.webview
+  web.options={enableScripts:true,localResourceRoots:[ctx.extensionUri]}
+  let projects=[],tasks=[],choices=[],selected=folder()
+  const post=(kind,x={})=>web.postMessage({kind,...x})
+  const sub=changed.event(x=>post('version',x))
+  p.onDidDispose(()=>{sub.dispose();if(panel===p){panel=null;dirty=false}})
+  function list(){
+   const all=new Map()
+   for(const row of [...ctx.globalState.get('recent.v1',[]),...tasks.map(x=>({dir:x.cwd,at:x.at}))]){
+    if(!valid(row.dir))continue
+    all.set(row.dir,Math.max(all.get(row.dir)||0,row.at||0))
+   }
+   if(valid(selected)&&!all.has(selected))all.set(selected,0)
+   projects=[...all].sort((a,b)=>b[1]-a[1]).slice(0,30).map(x=>info(...x))
+   if(!projects.some(x=>x.dir===selected)&&valid(selected))projects.unshift(info(selected,0))
+   post('list',{projects,selected,tasks:tasks.slice(0,12)})
+  }
+  async function load(){
+   list();post('version',version())
+   get('model/list',{limit:100}).then(r=>{choices=r.data.filter(x=>!x.hidden).map(x=>({id:x.model,name:x.displayName}));post('models',{choices})}).catch(()=>post('offline'))
+   try{await loadProjects();tasks=(await history()).filter(x=>valid(x.cwd));list()}catch{post('offline')}
+  }
+  const pick=async()=>folderOf((await v.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false}))?.[0])
+  web.onDidReceiveMessage(async m=>{
+   try{
+    if(m.kind==='draft'){dirty=!!m.value;return}
+    if(m.kind==='ready')return await load()
+    if(m.kind==='update')return await cmd('codev.update')
+    if(m.kind==='clone')return await cmd('git.clone')
+    if(m.kind==='remote'){
+     const commands=await cmd('getCommands',true)
+     if(commands.includes('workbench.action.remote.showMenu'))return await cmd('workbench.action.remote.showMenu')
+     return await cmd('workbench.extensions.search','remote ssh')
+    }
+    if(m.kind==='all')return await cmd('codev.history')
+    if(m.kind==='more')return await cmd('workbench.action.openRecent')
+    if(m.kind==='new'){
+     const parent=await pick();if(!parent)return
+     const name=await v.window.showInputBox({prompt:t('新项目名称','Project name'),validateInput:s=>!s.trim()||/[\\/:*?"<>|]/.test(s)||/^\.+$/.test(s.trim())?t('请输入有效目录名','Invalid name'):undefined})
+     if(!name)return
+     const dir=path.join(parent,name.trim());await fs.promises.mkdir(dir)
+     return await cmd('vscode.openFolder',v.Uri.file(dir),true)
+    }
+    if(m.kind==='choose'){const dir=await pick();if(dir){selected=dir;list()}return}
+    if(m.kind==='open'){
+     const dir=m.dir?projects.find(x=>x.dir===m.dir)?.dir:await pick()
+     if(valid(dir))await cmd('vscode.openFolder',v.Uri.file(dir),true)
+     return
+    }
+    if(m.kind==='resume'){
+     const row=tasks.find(x=>x.id===m.id)
+     if(row)await dispatch({kind:'resumeTask',row})
+    }
+    if(m.kind==='start'&&typeof m.text==='string'&&m.text.trim()){
+     let dir=projects.find(x=>x.dir===m.dir)?.dir
+     if(!dir)dir=await pick()
+     if(!valid(dir))return
+     await dispatch({kind:'homeTask',cwd:dir,text:m.text,model:choices.find(x=>x.id===m.model)?.id||'',readOnly:m.mode==='ask',accepted:()=>post('accepted')})
+    }
+   }catch(e){v.window.showErrorMessage(e.message)}
+   finally{if(panel===p)post('idle',{for:m.kind})}
+  })
+  const nonce=crypto.randomBytes(16).toString('hex')
+  web.html=fs.readFileSync(path.join(ctx.extensionPath,'home.html'),'utf8').replaceAll('__NONCE__',nonce).replace('__CSP__',web.cspSource).replace('__LANG__',zh?'zh':'en').replaceAll('__BRAND__',web.asWebviewUri(v.Uri.joinPath(ctx.extensionUri,'brand.png')).toString())
+ }
+ const show=()=>panel?panel.reveal():start(v.window.createWebviewPanel('codev.start','Codev',v.ViewColumn.Active,{retainContextWhenHidden:true}))
+ ctx.subscriptions.push(v.commands.registerCommand('codev.start',show),v.window.registerWebviewPanelSerializer('codev.start',{deserializeWebviewPanel:async(p,s)=>start(p,s)}))
+ returnHome()
+ function returnHome(){
+ const timer=setTimeout(async()=>{
+  if(panel)return
+  const tabs=v.window.tabGroups.all.flatMap(g=>g.tabs)
+  const welcome=tabs.filter(x=>/^(Welcome|欢迎|歡迎|Willkommen|Bienvenue|Bienvenido|ようこそ|시작|Добро пожаловать|Bem-vindo)$/i.test(x.label)&&!x.input?.uri&&!x.isDirty)
+  if(welcome.length)await v.window.tabGroups.close(welcome,true)
+  if(!panel&&tabs.length===welcome.length&&!v.workspace.workspaceFile)show()
+ },800)
+ ctx.subscriptions.push({dispose:()=>clearTimeout(timer)})
+ }
+ return ()=>dirty
+}

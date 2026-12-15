@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
@@ -31,7 +31,13 @@ class Codev : Form {
  static string[] labels;
  static void LoadLabels(){labels=File.ReadAllLines(Path.Combine(root,"i18n",Lang()+".txt"),Encoding.UTF8);}
  static bool CodexFocused(){
-  try{int pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return Process.GetProcessById(pid).ProcessName.Equals("Codex",StringComparison.OrdinalIgnoreCase);}catch{return false;}
+  try{
+   int pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);
+   using(var proc=Process.GetProcessById(pid)){
+    string name=proc.ProcessName.ToLowerInvariant();
+    return name=="codex"||name=="chatgpt";
+   }
+  }catch{return false;}
  }
  static List<string[]> ReadThreads(){
   var rows=new List<string[]>();
@@ -43,7 +49,7 @@ class Codev : Form {
     if(!p.WaitForExit(4500)){p.Kill();return rows;}
     foreach(string s in result.Result.Split('\n')){
      var a=s.TrimEnd('\r').Split('\t');
-     if(a.Length==3&&a[1].Length>2&&a[1][1]==':'&&a[1].IndexOf('"')<0)rows.Add(a);
+     if(a.Length>=3&&a[1].Length>2&&a[1][1]==':'&&a[1].IndexOf('"')<0)rows.Add(a);
     }
    }
   }catch{}
@@ -65,19 +71,88 @@ class Codev : Form {
    f.ShowDialog();return path;
   }
  }
+ delegate bool EnumCallback(IntPtr h,IntPtr data);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EnumCallback callback,IntPtr data);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+ [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h,int n);
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder sb,int n);
+ static IntPtr FindEditor(string path){
+  string name=new DirectoryInfo(path).Name;
+  List<IntPtr> hits=new List<IntPtr>();
+  EnumWindows(delegate(IntPtr h,IntPtr data){
+   if(!IsWindowVisible(h))return true;
+   var title=new StringBuilder(1024);
+   GetWindowText(h,title,title.Capacity);
+   string text=title.ToString();
+   if(!text.EndsWith(" - "+name,StringComparison.OrdinalIgnoreCase)&&!text.EndsWith("/ "+name,StringComparison.OrdinalIgnoreCase))return true;
+   try{
+    int pid;GetWindowThreadProcessId(h,out pid);
+    using(var p=Process.GetProcessById(pid)){
+     if(String.Equals(p.MainModule.FileName,engine,StringComparison.OrdinalIgnoreCase))hits.Add(h);
+    }
+   }catch{}
+   return true;
+  },IntPtr.Zero);
+  return hits.Count==1?hits[0]:IntPtr.Zero;
+ }
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a,uint b,bool attach);
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ static void RaiseEditor(IntPtr h,IntPtr fg){
+  if(SetForegroundWindow(h)||fg==IntPtr.Zero)return;
+  int pid;
+  uint other=GetWindowThreadProcessId(fg,out pid),self=GetCurrentThreadId();
+  if(other!=self&&AttachThreadInput(self,other,true)){
+   try{SetForegroundWindow(h);}finally{AttachThreadInput(self,other,false);}
+  }
+ }
+ static Process started; static string launching; static DateTime launchedAt;
+ static void WaitForWindow(string path,string request,string token){
+  var watch=Stopwatch.StartNew();
+  var timer=new System.Windows.Forms.Timer{Interval=120};
+  IntPtr previous=GetForegroundWindow();
+  bool opening=FindEditor(path)==IntPtr.Zero;
+  timer.Tick+=delegate{
+   try{
+    if(watch.ElapsedMilliseconds>60000||!File.ReadAllText(request).Contains(token)){timer.Dispose();return;}
+    if(!opening&&(!File.Exists(request+".ack")||File.ReadAllText(request+".ack")!=token))return;
+    IntPtr h=FindEditor(path);
+    if(h==IntPtr.Zero&&opening&&started!=null&&!started.HasExited){
+     started.Refresh();h=started.MainWindowHandle;
+    }
+    if(h==IntPtr.Zero)return;
+    IntPtr fg=GetForegroundWindow();
+    if(fg!=previous&&fg!=h&&fg!=IntPtr.Zero&&!CodexFocused()){timer.Dispose();return;}
+    if(IsIconic(h)){ShowWindowAsync(h,9);return;}
+    if(fg!=h)RaiseEditor(h,fg);
+    if(GetForegroundWindow()==h&&FindEditor(path)==h){timer.Dispose();launching=null;}
+   }catch(IOException){}
+  };
+  timer.Start();
+ }
  static void Open(int mode){
   try{
    LoadLabels();
-   string path=null;
+   string path=null,thread=null;
    if(mode>0){
     var rows=ReadThreads();
-    if(mode==1)foreach(var r in rows)if(r[0]=="1"&&Directory.Exists(r[1]))path=r[1];
+    if(mode==1)foreach(var r in rows)if(r[0]=="1"&&Directory.Exists(r[1])){path=r[1];thread=r.Length>3?r[3]:null;}
     if(path==null)path=Choose(rows);
     if(path==null||!Directory.Exists(path))return;
    }
-   string args="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"))+" --new-window";
+   string args="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"))+(path==null?" --new-window":"");
+   Guid tid;
+   if(path!=null&&Guid.TryParse(thread,out tid)){
+    string request=Path.Combine(profile,"focus-request.txt");
+    string token=Guid.NewGuid().ToString();
+    File.WriteAllLines(request,new[]{path,tid.ToString(),token},new UTF8Encoding(false));
+    WaitForWindow(path,request,token);
+    if(launching==path&&(DateTime.UtcNow-launchedAt).TotalSeconds<6)return;
+    launching=path;launchedAt=DateTime.UtcNow;
+   }
    if(path!=null)args+=" "+Q(path.EndsWith("\\")?path+".":path);
-   Process.Start(new ProcessStartInfo(engine,args){UseShellExecute=false,WorkingDirectory=root});
+   started=Process.Start(new ProcessStartInfo(engine,args){UseShellExecute=false,WorkingDirectory=root});
   }catch(Exception e){MessageBox.Show(e.Message,"Codev");}
  }
  NotifyIcon tray;
@@ -107,7 +182,7 @@ class Codev : Form {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();LoadLabels();
   Directory.CreateDirectory(profile);
-  if(!File.Exists(Path.Combine(profile,".codev-0.3.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(!File.Exists(Path.Combine(profile,".codev-0.4.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    try{
     var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root};
     init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
@@ -124,7 +199,10 @@ class Codev : Form {
   }
   bool first;
   using(var mutex=new Mutex(true,"Local\\CodevLauncher_v2",out first)){
-   if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
+   if(arg=="--restore"){
+    string restoreArgs="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"));
+    Process.Start(new ProcessStartInfo(engine,restoreArgs){UseShellExecute=false,WorkingDirectory=root});
+   }else if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
    if(first){using(var app=new Codev()){Application.Run();}}
   }
   return 0;

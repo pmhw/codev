@@ -2,12 +2,21 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const profile=process.argv[2]
 if(!profile||!path.isAbsolute(profile))throw Error('Missing profile')
 const ext=path.join(profile,'extensions'),data=path.join(profile,'data'),user=path.join(data,'User')
-const mark=path.join(profile,'.codev-0.3.0')
+const mark=path.join(profile,'.codev-0.4.0')
 if(fs.existsSync(mark)&&fs.existsSync(path.join(ext,'extensions.json')))process.exit(0)
 for(const dir of [user,ext])fs.mkdirSync(dir,{recursive:true})
 if(!fs.existsSync(path.join(user,'settings.json')))fs.copyFileSync(path.join(__dirname,'settings.json'),path.join(user,'settings.json'))
 function read(f,d){return fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):d}
 function save(f,d){const tmp=f+'.'+process.pid;fs.writeFileSync(tmp,JSON.stringify(d));fs.renameSync(tmp,f)}
+const config=path.join(user,'settings.json')
+try{
+ const settings=read(config)
+ let modified=false
+ for(const [key,value] of Object.entries({'editor.wordWrap':'on','editor.wrappingIndent':'same','window.restoreWindows':'all','workbench.startupEditor':'none','window.titleBarStyle':'custom'})){
+  if(!(key in settings)){settings[key]=value;modified=true}
+ }
+ if(modified)save(config,settings)
+}catch{}
 const file=path.join(ext,'extensions.json'),langs=path.join(data,'languagepacks.json')
 let index=read(file,[]),packs=read(langs,{})
 for(const sub of ['assistant','codex-chat','languages']){
@@ -22,4 +31,4 @@ for(const sub of ['assistant','codex-chat','languages']){
  packs[loc.languageId]={hash:crypto.createHash('md5').update(id+version).digest('hex'),extensions:[{extensionIdentifier:{id},version}],label:loc.localizedLanguageName,translations}
  }
 }
-save(file,index);save(langs,packs);fs.writeFileSync(mark,'0.3.0')
+save(file,index);save(langs,packs);fs.writeFileSync(mark,'0.4.0')

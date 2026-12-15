@@ -42,3 +42,18 @@ Windows 数据目录为 %LOCALAPPDATA%\Codev，Mac 数据目录为 ~/Library/App
 - macOS 使用 Xcode 命令行工具，执行 bash src/build-mac.sh arm64 或 bash src/build-mac.sh x64。
 
 构建脚本从 [VSCodium](https://github.com/VSCodium/vscodium) 下载固定版本并校验 SHA-256。上游编辑器基于 [Code - OSS](https://github.com/microsoft/vscode)。languages.tar.gz 包含来自 [vscode-loc](https://github.com/microsoft/vscode-loc) 的本地化资源和补充翻译，许可见包内 LICENSE.txt。Markdown 解析和净化使用 marked 和 DOMPurify，许可随 codex-chat 目录分发。Codev 为独立项目。
+## 开发首页与升级
+
+空白窗口进入 Codev 首页，编辑器右上角的小房子可以再次打开首页。选择工作区、模型和 Agent 或只读模式，按 Enter 提交，Shift+Enter 换行。继续任务会选择已有对话，保留其他标签。
+
+应用启动时和运行期间从 pmhw/codev 的 GitHub Releases 检查正式版。鼠标悬停标题栏品牌图标查看版本，点击检查并安装新版。可在设置中关闭 codev.autoUpdate。安装前校验发布文件的 SHA-256，尚有草稿、未保存文件或本机正在执行的聊天任务时暂缓更新。请将软件放在可写目录。升级后使用编辑器的窗口恢复和工作区保存的对话标签，保留旧程序副本。
+
+## 多智能体协作
+
+在 Codex 侧栏顶部点击「协作」，也可用命令面板搜索 Codev Agent Team。协作面板的模型选择器同时提供本机已登录的 Codex 模型和已保存的自定义模型。角色、任务和工具独立于模型，每一步均可单独选择。Codex 通过临时会话工作，不要求 API Key。验证模型只创建临时会话。自定义服务支持 OpenAI Chat Completions 兼容接口，填写 HTTPS 基址或完整路径，本机服务也支持 HTTP 回环地址。通过「添加自定义 API」配置一次并保存；后续角色选择该接口下的模型或「此接口添加模型」。同一接口的角色共享保存在 SecretStorage 的密钥，切换地址不会自动带走密钥。自定义接口的测试连接会发送简短的真实请求。
+
+支持 1–12 个角色。每步接收目标、岗位任务和之前各步的输出（每步最多传入末尾 6000 字符）。勾选人工审核后，可以通过或让上一角色返工，最多返工 4 次。最近任务保存在当前工作区，最多 5 条，同时受总大小限制。可选择引用上次任务的最终结果。协作历史不会写入默认 Codex 对话。
+
+工具按角色启用，需要接口支持函数调用和可信工作区。读取选区、文件诊断与改写选区使用当前选中的源文件，文件分享需要手动选择，改写需要在差异预览后确认。后续模型可看到此前输出，请核对运行提示中的所有目标地址。启用工具时每个角色每步最多调用模型 5 次。
+
+架构参考 [AGENTS 论文](https://arxiv.org/abs/2309.07870) 和 [AIWaves Agents](https://github.com/aiwaves-cn/agents)。team-engine.js 负责编排与共享上下文，team.js 提供工具和编辑器接口。

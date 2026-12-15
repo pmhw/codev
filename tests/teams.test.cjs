@@ -1,0 +1,120 @@
+const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http')
+const {execute,secretId,endpoint,normalize}=require('../codex-chat/team-engine')
+async function server(t,respond){
+ const calls=[]
+ const app=http.createServer(async(req,res)=>{
+  let body=''
+  for await(const chunk of req)body+=chunk
+  const data=JSON.parse(body)
+  calls.push({...data,url:req.url,key:req.headers.authorization})
+  const msg=respond(data)
+  if(!msg)return
+  res.writeHead(200,{'Content-Type':'application/json'})
+  res.end(JSON.stringify({choices:[{message:{role:'assistant',...msg}}]}))
+ })
+ await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+ t.after(()=>{app.closeAllConnections();app.close()})
+ return {calls,base:'http://127.0.0.1:'+app.address().port+'/v1'}
+}
+const agent=(base,id,tools=[])=>({id,base,model:id,role:id,task:'work '+id,tools})
+const io=()=>({key:async a=>'test-'+a.id,signal:new AbortController().signal,event:()=>{},review:async()=>({})})
+const request=name=>({tool_calls:[{type:'function',id:'c1',function:{name,arguments:'{}'}}]})
+test('Three roles, tools, scoped credentials and shared output',async t=>{
+ const {base,calls}=await server(t,d=>d.tools&&d.messages.length===2?request('selection'):{content:d.model+' done'})
+ const registry={selection:{spec:{description:'read selected text'},run:()=> 'selected text'}}
+ const plan=[agent(base,'plan'),agent(base,'code',['selection']),agent(base,'review')]
+ const steps=await execute(plan,registry,'task','last result',io())
+ assert.equal(steps.length,3)
+ assert.deepEqual(calls.map(x=>x.model),['plan','code','code','review'])
+ assert.equal(calls[0].tools,undefined)
+ assert.equal(calls[1].key,'Bearer test-code')
+ assert.equal(calls[2].messages.at(-1).content,'selected text')
+ assert.equal(calls[3].url,'/v1/chat/completions')
+ assert.match(calls[3].messages[1].content,/code done/)
+ assert.match(calls[3].messages[1].content,/last result/)
+ assert.match(calls[3].messages[0].content,/work review/)
+ assert.doesNotMatch(JSON.stringify(steps),/test-code/)
+})
+test('Unknown tool call cannot run',async t=>{
+ const {base}=await server(t,()=>request('other'))
+ let touched=false
+ await assert.rejects(execute([agent(base,'a')],{other:{run:()=>{touched=true}}},'task',null,io()),/not granted/)
+ assert(!touched)
+})
+test('Manual revision returns to predecessor and respects disabled agents',async t=>{
+ const {base,calls}=await server(t,()=>({content:'ok'}))
+ let n=0
+ const plan=[agent(base,'build'),{...agent(base,'skip'),enabled:false},{...agent(base,'check'),review:true}]
+ await execute(plan,{},'task',null,{...io(),review:async()=>++n===1?{feedback:'revise this'}:{}})
+ assert.deepEqual(calls.map(x=>x.model),['build','check','build','check'])
+ assert.match(calls[2].messages[1].content,/revise this/)
+})
+test('Cancellation aborts active call and stops workflow',async t=>{
+ const {base,calls}=await server(t,()=>null)
+ const ac=new AbortController()
+ const task=execute([agent(base,'a'),agent(base,'b')],{},'task',null,{...io(),signal:ac.signal})
+ setTimeout(()=>ac.abort(),80)
+ await assert.rejects(task,{name:'AbortError'})
+ assert(calls.length<=1)
+})
+test('Key isolation and URL validation',()=>{
+ assert.throws(()=>endpoint('http://example.org/v1'))
+ assert.throws(()=>endpoint('https://example.org/v1?token=xxx'))
+ assert.notEqual(secretId('agent','https://one.example'),secretId('agent','https://two.example'))
+ assert.notEqual(secretId('agent','https://one.example'),secretId('other','https://one.example'))
+ assert.throws(()=>normalize([agent('','a'),agent('','a')],{}))
+})
+test('Migrate prior keys and reuse provider after role deletion and restart',async()=>{
+ const state=new Map(),secrets=new Map()
+ const ctx={globalState:{get:(k,d)=>state.get(k)||d,update:(k,v)=>state.set(k,v)},secrets:{get:k=>secrets.get(k),store:(k,v)=>secrets.set(k,v),delete:k=>secrets.delete(k)}}
+ const catalog=require('../codex-chat/team-library')
+ const base='https://example.com/v1',a=agent(base,'original')
+ secrets.set(secretId(a.id,base),'example')
+ await catalog(ctx).bind([a])
+ await catalog(ctx).bind([])
+ const b=agent(base,'new')
+ await catalog(ctx).bind([b])
+ assert.equal(await catalog(ctx).key(b),'example')
+ assert.deepEqual((await catalog(ctx).list())[0].models,['original','new'])
+ assert.equal(await catalog(ctx).key({...b,base:'https://other.example/v1'}),undefined)
+ assert(!JSON.stringify(await catalog(ctx).list()).includes('"example"'))
+})
+test('Codex and API roles can hand off in one workflow without sharing keys',async t=>{
+ const {base,calls}=await server(t,()=>({content:'API output'}))
+ const a={...agent('','native'),source:'codex'},b=agent(base,'custom')
+ const keys=[]
+ const result=await execute([a,b,{...a,id:'last'}],{},'Build',null,{...io(),key:async a=>{keys.push(a.id);return 'test'},codex:async (a,m)=>{
+  if(a.id==='last')assert.match(m[1].content,/API output/)
+  return 'native output'
+ }})
+ assert.deepEqual(keys,['custom'])
+ assert.match(calls[0].messages[1].content,/native output/)
+ assert.equal(result.length,3)
+})
+test('Native requests use an ephemeral thread and allow only assigned plugins',async()=>{
+ const {runCodex}=require('../codex-chat/team-codex')
+ const {EventEmitter}=require('events')
+ let disposed=false
+ class Mock{
+  child=new EventEmitter()
+  constructor(notify,tool){this.notify=notify;this.tool=tool}
+  async request(k,p){
+   if(k==='thread/start'){
+    assert.equal(p.ephemeral,true);assert.equal(p.model,'native')
+    assert.deepEqual(p.dynamicTools.map(x=>x.name),['codev_selection'])
+    return {model:p.model,thread:{id:'t'}}
+   }
+   assert.equal(k,'turn/start')
+   const denied=await this.tool('item/tool/call',{threadId:'t',tool:'codev_unknown'})
+   assert.equal(denied.success,false)
+   const ok=await this.tool('item/tool/call',{threadId:'t',tool:'codev_selection'})
+   assert.equal(ok.contentItems[0].text,'read')
+   this.notify('item/completed',{threadId:'t',item:{type:'agentMessage',id:'final',text:'done'}})
+   this.notify('turn/completed',{threadId:'t',turn:{status:'completed',items:[]}})
+   return {turn:{id:'turn'}}
+  }
+  dispose(){disposed=true}
+ }
+ assert.equal(await runCodex(agent('','native',['selection']),[{content:'role'},{content:'goal'}],{selection:{spec:{description:'selection',parameters:{}},run:()=> 'read'}},io(),false,Mock),'done')
+ assert(disposed)
+})

@@ -1,0 +1,93 @@
+<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'nonce-__NONCE__';script-src 'nonce-__NONCE__'">
+<style nonce="__NONCE__">
+*{box-sizing:border-box}body{margin:0;padding:0;background:#15161b;color:#e9eaf0;font:14px/1.55 var(--vscode-font-family,system-ui);color-scheme:dark;--dim:#a0a3b1;--accent:#b6bbff}main{max-width:1080px;margin:auto;padding:30px clamp(15px,4vw,50px) 80px}
+button,input,textarea,select{color:inherit;font:inherit;border:1px solid #353741;background:#191a21;border-radius:8px;padding:8px 11px;min-width:0}button{white-space:nowrap;background:#272832;cursor:pointer;font-size:13px}button:hover{background:#353746}button:disabled{opacity:.45;cursor:default}textarea{resize:vertical;display:block}textarea,input:not([type=checkbox]){width:100%}input[type=checkbox]{accent-color:var(--accent);margin:0}button:focus-visible,textarea:focus,input:focus,select:focus{outline:1px solid #969be4;outline-offset:1px}
+header,.line,.wrap,.entry,.pair,.status{display:flex;align-items:center;gap:9px}.wrap{flex-wrap:wrap}.push{margin-left:auto}h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:-.5px}h2{font-size:15px;font-weight:600}small,.hint{font-size:12px;color:var(--dim)}.kicker{color:var(--accent);letter-spacing:1.6px;font-weight:600;font-size:11px}#project{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38%}.main{color:#16182a;background:var(--accent);font-weight:600;border-color:transparent}.main:hover{background:#ced0ff}
+#goal{margin:23px 0 10px;padding:16px;border-radius:13px;min-height:96px;background:#20212a;font-size:15px}
+.grid{display:grid;grid-template-columns:minmax(175px,29%) minmax(0,1fr);gap:17px;margin:25px 0}.box{background:#1e1f26;padding:18px;border-radius:14px;border:1px solid #2c2e38}aside{min-width:0}aside h2{padding:6px 2px 12px}.entry{width:100%;text-align:left;background:transparent;padding:12px;border:1px solid transparent;margin-bottom:6px;border-radius:11px}.entry.active{background:#2a2c40;border-color:#454963}.entry.off{opacity:.5}.num{border-radius:8px;color:#c5c9f7;background:#323449;min-width:29px;padding:5px;text-align:center;font-size:12px}.copy{min-width:0}.copy b,.copy small{overflow:hidden;text-overflow:ellipsis;display:block}#add{background:transparent;width:100%;border:1px dashed #444652;color:var(--accent)}#fields{min-width:0}fieldset{border:0;padding:0;min-width:0;margin:0}label{display:flex;align-items:center;gap:7px;font-size:13px}.input{display:block;margin-top:13px;color:#b3b6c4;font-size:12px}.input input,.input textarea{margin-top:5px;color:#edeef5;font-size:13px}.pair>*{flex:1;min-width:0}#tools{margin:9px 0 16px;gap:7px}#tools label{border-radius:7px;padding:6px 9px;background:#282934;font-size:12px}#tools label:has(input:checked){color:#c7caff;background:#30334c}#api{margin-top:11px}#api .hint{flex:1;min-width:95px;overflow-wrap:anywhere}
+#source{margin-top:8px;overflow-wrap:anywhere}#remove{color:#efa6ad}.tiny{padding:4px 8px}#notice{margin:14px 0;font-size:13px;color:var(--accent);overflow-wrap:anywhere}#notice.error{color:#ffacb2}#history{max-width:55%}article{padding:16px 0;border-top:1px solid #30313a;overflow-wrap:anywhere}article h2{color:var(--accent);margin-bottom:9px}article p{margin:7px 0}article pre{background:#101217;padding:13px;overflow:auto;border-radius:8px;white-space:pre-wrap}article code{font:13px/1.65 Consolas,monospace;color:#ced4ff}article table{border-collapse:collapse;display:block;overflow:auto}td,th{border:1px solid #424551;padding:5px}article .hint{padding:5px 0}#stop{color:#ffb0b4}#clear{font-size:12px}[hidden]{display:none!important}
+@media(max-width:640px){.grid{grid-template-columns:1fr}#agents{display:flex;overflow:auto;gap:5px}.entry{flex:0 0 155px;padding:8px}.pair{display:block}.box{padding:12px}main{padding-top:18px}h1{font-size:20px}.push{margin-left:0}header .push,.line .push{margin-left:auto}}
+#choose{width:100%;display:block;margin-top:5px;height:38px;color:#d9ddff;background:#272942;text-overflow:ellipsis;cursor:pointer}
+#choose optgroup{background:#21232d;color:#b3bbeb}#choose option{color:#e9eaf6;background:#21232d}
+#custom:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:9px}
+@media(max-width:640px){#custom:not([hidden]){display:block}}
+
+#apiDialog{color:inherit;background:var(--vscode-editorWidget-background,#20212b);border:1px solid var(--vscode-widget-border,#414354);border-radius:16px;box-shadow:0 18px 60px #0007;width:min(460px,94vw);max-height:92vh;overflow:auto;padding:clamp(14px,4vw,24px);margin:auto}
+#apiDialog::backdrop{background:#05070d99;backdrop-filter:blur(3px)}
+#apiDialog fieldset{border:none;padding:0;margin:0;min-width:0}
+#apiDialog h2{font-size:17px;margin:0 0 16px}
+#apiDialog select{width:100%}
+#apiDialog label.input{display:grid;gap:6px;margin:12px 0}
+#apiDialog #custom{display:block}
+#apiStatus{margin:12px 0;overflow-wrap:anywhere}
+#apiDialog footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#saveApi{background:#adaff5;color:#17172b;font-weight:600}
+body{background:#111319;color:#e4e7ef;--accent:#b8b9ff;--dim:#979eb1}
+main{max-width:1216px;padding:26px clamp(14px,3.6vw,46px) 60px}
+header{flex-wrap:wrap;margin-bottom:20px}.kicker{font-size:10px;letter-spacing:2px;margin-bottom:3px}
+#switches{display:flex;align-items:center;border-bottom:1px solid #2a2e38;gap:22px;margin-bottom:20px}
+#switches button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;padding:9px 0;color:var(--dim);font-weight:600}
+#switches button[aria-pressed=true]{color:#c6c6ff;border-color:#a7a6ff}
+#phase{margin-left:auto;font-size:12px;color:#99d9c0}
+.box,#composer{background:#191c24;border-color:#2c303c}
+#composer{border:1px solid #34394a;border-radius:15px;padding:14px 16px}
+#goal{margin:0 0 9px;padding:3px;background:none;border:none;min-height:64px;font-size:15px;line-height:1.6}
+#goal:focus{outline:none}#composer:focus-within{border-color:#8285c6}
+#notice{min-height:18px;margin:10px 2px;font-size:12px}
+#flowHead{display:flex;align-items:center;gap:10px;margin-bottom:11px;flex-wrap:wrap}
+#flow{position:relative;display:flex;gap:26px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:thin}
+.node{--tone:#b7baff;position:relative;flex:1 0 160px;max-width:100%;display:grid;text-align:left;gap:6px;padding:14px;border:1px solid #303541;border-radius:13px;background:#1b1f29;min-width:0}
+.node:nth-child(4n+2){--tone:#79d5c6}.node:nth-child(4n+3){--tone:#efba86}.node:nth-child(4n+4){--tone:#d29be1}
+.node:not(:last-child):after{content:'→';position:absolute;right:-22px;top:40%;color:#757e98;font-size:17px}
+.node b,.node small,.node span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.node b{font-size:15px}.node .badge{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;color:var(--tone);background:color-mix(in srgb,var(--tone) 12%,transparent)}
+.badge svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.node .line{justify-content:space-between;color:var(--tone);font-size:11px;margin-bottom:3px}
+.node.focused,.node.live{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 8%,#171a23)}
+.node.live .badge{animation:beat 1.5s ease-in-out infinite alternate}
+.node.done:not(:last-child):after{color:#7cdbc4}.node.off{opacity:.48}.node.over{outline:2px dashed var(--accent)}
+@keyframes beat{to{box-shadow:0 0 0 4px #ababff24}}
+@media(prefers-reduced-motion:reduce){.node.live .badge{animation:none}}
+#presets{margin-bottom:16px}#presets select{max-width:100%}
+#activity{margin-top:10px}#results:empty:before{content:attr(data-empty);display:block;text-align:center;color:var(--dim);padding:38px 12px;font-size:13px}
+#results{margin-top:14px}article{border:0;border-left:2px solid #414869;margin:0 0 6px 6px;padding:6px 16px 12px;position:relative}
+article:before{content:'';border-radius:50%;width:9px;height:9px;background:#abaef9;position:absolute;left:-6px;top:12px}
+.handoff{color:#89cabc;margin:9px 0 9px 16px;font-size:12px;overflow-wrap:anywhere}
+.stream{white-space:pre-wrap;overflow-wrap:anywhere}
+.grid{margin:12px 0}#fields .pair{align-items:flex-end}
+#history{max-width:min(48%,320px)}#flowHead .hint{overflow-wrap:anywhere}
+#timeline{height:3px;width:100%;accent-color:#a8abff;display:block;margin-bottom:14px;border:none}
+#timeline::-webkit-progress-bar{background:#2b2f3b}#timeline::-webkit-progress-value{background:#abaaee;transition:width .3s}
+@media(max-width:540px){#switches{gap:14px}#phase{font-size:11px}.node{flex-basis:148px}#project{display:none}header #save{margin-left:auto}#composer{padding:10px}#activity .wrap{gap:6px}.line{flex-wrap:wrap}#notice{margin:7px 0}#flowHead{gap:5px}#history{max-width:100%}}
+</style></head><body><main>
+<header><div><div class="kicker">CODEV / AGENTS</div><h1 id="heading"></h1></div><span class="hint push" id="project"></span><button id="save"></button></header>
+<nav id="switches"><button id="liveTab"></button><button id="editTab"></button><span id="phase" role="status"></span></nav>
+<div id="composer"><textarea id="goal" rows="3"></textarea>
+<div class="wrap"><label><input type="checkbox" id="memory"><span id="memoryLabel"></span></label><span class="push hint" id="count"></span><button class="main" id="run"></button><button id="stop" hidden></button></div>
+</div><div id="notice" role="status"></div>
+<div class="wrap" id="presets" hidden><select id="template"></select><button id="applyTemplate"></button><button hidden id="undoTemplate"></button></div>
+<div id="flowHead"><h2 id="flowTitle"></h2><span class="hint push" id="flowTip"></span></div>
+<div id="flow"></div><progress id="timeline" value="0" max="1" aria-labelledby="flowTitle"></progress>
+<div class="grid" id="editor" hidden><aside><h2 id="steps"></h2><div id="agents"></div><button id="add"></button><p class="hint" id="source"></p></aside>
+<fieldset class="box" id="fields">
+<div class="line"><label><input type="checkbox" id="enabled"><b id="enabledLabel"></b></label><button class="tiny push" id="up">↑</button><button class="tiny" id="down">↓</button><button class="tiny" id="copy"></button><button class="tiny" id="remove"></button></div>
+<div class="pair"><label class="input"><span id="roleLabel"></span><input id="role" maxlength="80"></label><label class="input"><span id="chooseLabel"></span><select id="choose"></select></label></div>
+<div class="wrap" id="api"><button id="key"></button><button id="test"></button><button id="refresh"></button><span class="hint" id="connection"></span></div>
+<label class="input"><span id="taskLabel"></span><textarea id="task" rows="3" maxlength="6000"></textarea></label>
+<div class="input" id="toolsLabel"></div><div class="wrap" id="tools"></div>
+<label><input type="checkbox" id="review"><span id="reviewLabel"></span></label>
+</fieldset></div>
+<div class="box" id="activity"><div class="wrap"><h2 id="output"></h2><select class="push" id="history"></select><button class="tiny" id="clear"></button></div><div id="results"></div></div>
+</main>
+<dialog id="apiDialog" aria-labelledby="apiTitle"><fieldset id="apiFields">
+<h2 id="apiTitle"></h2>
+<label class="input"><span id="providerLabel"></span><select id="provider"></select></label>
+<div id="custom"><label class="input"><span id="modelLabel"></span><input id="model" maxlength="160" placeholder="Model ID" spellcheck="false"></label>
+<label class="input"><span id="baseLabel"></span><input id="base" maxlength="1500" placeholder="https://api.example.com/v1" spellcheck="false"></label>
+</div>
+<label class="input">API Key<input id="secret" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
+<label id="clearLabel"><input id="clearKey" type="checkbox"> <span id="clearText"></span></label>
+<p id="apiStatus" role="status" class="hint"></p>
+<footer><button id="cancelApi"></button><button id="testApi"></button><button id="saveApi"></button></footer>
+</fieldset></dialog>
+<script nonce="__NONCE__" src="ASSET(marked.js)"></script><script nonce="__NONCE__" src="ASSET(purify.js)"></script><script nonce="__NONCE__" src="ASSET(team-ui.js)"></script></body></html>

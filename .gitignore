@@ -3,3 +3,6 @@ engine/
 languages/
 *.zip
 .DS_Store
+# Local packaging
+src/node_modules/
+Codev-blue.ico

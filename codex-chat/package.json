@@ -1,7 +1,7 @@
 {
   "name": "codex-chat",
   "publisher": "codev",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "displayName": "Codev · Codex",
   "engines": {
     "vscode": "^1.120.0"
@@ -11,7 +11,9 @@
     "ui"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:codev.start",
+    "onWebviewPanel:codev.team"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -42,6 +44,10 @@
     },
     "commands": [
       {
+        "command": "codev.revokeApiGrants",
+        "title": "Codev · 撤销当前工作区的第三方 Agent 授权 / Reset API agent permissions"
+      },
+      {
         "command": "codev.toggleChat",
         "title": "Codev · Codex",
         "icon": "$(comment-discussion)"
@@ -65,10 +71,38 @@
         "command": "codev.context",
         "title": "%context%",
         "icon": "$(mention)"
+      },
+      {
+        "command": "codev.start",
+        "title": "Codev · Home",
+        "icon": "$(home)"
+      },
+      {
+        "command": "codev.update",
+        "title": "Codev · Check for Updates",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "codev.version",
+        "title": "Codev · Version"
+      },
+      {
+        "command": "codev.teamApi",
+        "title": "Codev · 配置第三方 API / Configure API",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "codev.team",
+        "title": "Codev · Agent 协作 / Agent Team",
+        "icon": "$(organization)"
       }
     ],
     "menus": {
       "editor/title": [
+        {
+          "command": "codev.start",
+          "group": "navigation@-101"
+        },
         {
           "command": "codev.newChat",
           "group": "navigation@-100"
@@ -83,6 +117,13 @@
           "command": "codev.context",
           "when": "editorHasSelection",
           "group": "1_modification@0"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "codev.team",
+          "when": "view == codev.dialog",
+          "group": "codev@1"
         }
       ]
     },
@@ -109,10 +150,23 @@
     "configuration": {
       "title": "Codev · Codex",
       "properties": {
+        "codev.chat.writerConflict": {
+          "type": "string",
+          "scope": "application",
+          "enum": ["wait", "continue", "ask"],
+          "default": "wait",
+          "description": "写入冲突时，等待原会话、自动分支或询问。Wait for the original thread, fork or ask when locked."
+        },
         "codev.chat.autoFollow": {
           "type": "boolean",
           "default": true,
           "description": "%follow%"
+        },
+        "codev.autoUpdate": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "从 GitHub 自动更新 Codev · Automatically update Codev from GitHub"
         }
       }
     }

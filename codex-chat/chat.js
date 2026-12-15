@@ -1,24 +1,26 @@
 const api=acquireVsCodeApi(),$=id=>document.getElementById(id),log=$('log'),draft=$('draft'),zh=document.documentElement.lang==='zh'
 const t=(a,b)=>zh?a:b,post=(kind,data={})=>api.postMessage({kind,key:tabKey,...data})
 const icons={
+plug:'M8 3v6m8-6v6M4 9h16M6 9v3a6 6 0 0 0 12 0V9m-6 9v4',
 pin:'M14 3l7 7-3 1-4 4-1 4-8-8 4-1 4-4zM9 15l-6 6',
 mark:'M9 5 2 12l7 7M15 5l7 7-7 7M14 3l-4 18',external:'M6 18 18 6M7 6h11v11',tick:'m5 12 5 5L20 7',
 gear:'M9.3 4.9 10.2 2h3.6l.9 2.9 2.1 1.2 2.9-.6 1.8 3.1-2 2.3v2.2l2 2.3-1.8 3.1-2.9-.6-2.1 1.2-.9 2.9h-3.6l-.9-2.9-2.1-1.2-2.9.6-1.8-3.1 2-2.3v-2.2l-2-2.3 1.8-3.1 2.9.6zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
 bubble:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',x:'M6 6l12 12M6 18 18 6',plus:'M12 3v18M3 12h18',history:'M3.3 9a9 9 0 1 1 .2 7M3 4v5h5M12 7v5l4 2',dots:'M4 12h1m6 0h1m6 0h1',panel:'M3 4h18v16H3ZM15 4v16',chev:'m6 9 6 6 6-6',agent:'M12 12c-3-5-5-7-8-5s-3 8 0 10 6 0 8-5 5-7 8-5 3 8 0 10-6 0-8-5Z',clip:'M8 13 16 5a4 4 0 0 1 6 6L11 22a6 6 0 0 1-8-8L15 2M7 14a2.5 2.5 0 0 0 4 3l7-7',send:'M12 20V4m-7 7 7-7 7 7',stop:'M6 6h12v12H6Z',down:'M12 4v16m-7-7 7 7 7-7',sync:'M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-3m0 5v-5h5',folder:'M3 5h7l2 3h9v11H3z',at:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0m0-4v6c0 4 5 2 5-2a9 9 0 1 0-4 7',copy:'M8 8h12v13H8zM4 16H3V3h12v1',back:'M10 6 4 12l6 6M5 12h10a5 5 0 0 1 0 10',fork:'M12 21v-8l7-7m-7 7L5 6m0 5V5h6m2 0h6v6'}
-const labels={desktop:t('在 Codex 桌面端打开','Open in Codex desktop'),settings:t('对话设置','Chat settings'),new:t('新建对话','New chat')+' (Ctrl+Shift+L)',history:t('对话历史','History'),more:t('更多操作','More'),close:t('关闭侧栏','Close sidebar'),folder:t('打开对话目录','Open chat folder'),sync:t('跟随 Codex 桌面窗口','Follow Codex desktop'),review:t('查看源代码管理','Source control'),attach:t('添加文件或图片','Attach files or images'),context:t('添加编辑器选区','Add editor selection'),send:t('发送','Send'),stop:t('停止','Stop'),copy:t('复制','Copy'),back:t('引用到输入框','Reuse message'),down:t('跳至最新消息','Scroll to bottom')}
+const labels={teamApi:t('配置第三方 API','Configure third-party API'),team:t('多智能体协作','Agent team'),desktop:t('在 Codex 桌面端打开','Open in Codex desktop'),settings:t('对话设置','Chat settings'),new:t('新建对话','New chat')+' (Ctrl+Shift+L)',history:t('对话历史','History'),more:t('更多操作','More'),close:t('关闭侧栏','Close sidebar'),folder:t('打开对话目录','Open chat folder'),sync:t('跟随 Codex 桌面窗口','Follow Codex desktop'),review:t('查看源代码管理','Source control'),attach:t('添加文件或图片','Attach files or images'),context:t('添加编辑器选区','Add editor selection'),send:t('发送','Send'),stop:t('停止','Stop'),copy:t('复制','Copy'),back:t('引用到输入框','Reuse message'),down:t('跳至最新消息','Scroll to bottom')}
 function icon(el,key){el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[key]+'"/></svg>'}
 function title(el,key){el.title=labels[key];el.setAttribute('aria-label',labels[key])}
 document.querySelectorAll('[data-i]').forEach(e=>icon(e,e.dataset.i))
 document.querySelectorAll('[data-do]').forEach(e=>{title(e,e.dataset.do);if(e.closest('#menu'))e.querySelector('span').textContent=e.title})
+document.querySelector('.top .team span').textContent=t('协作','Team')
 $('review').textContent=t('审查','Review')
 $('mode').title=t('Agent 可编辑项目，Ask 只读','Agent can edit, Ask is read-only')
-$('model').title=t('选择 Codex 模型','Choose Codex model')
+$('model').title=t('选择模型','Choose model')
 draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Ctrl + V to paste an image')
 let session,submitting=false,working=false,external=false,models=[],selection='',liveId,liveNode,notice,stick=true
-let tabKey
+let tabKey,service=''
 const state=api.getState()||{},drafts=state.drafts||{},prefs=state.prefs||{},positions={}
 function remember(){
- if(tabKey)prefs[tabKey]={model:selection,mode:$('mode').value}
+ if(tabKey)prefs[tabKey]={model:selection,mode:$('mode').value,effort:strength}
  api.setState({drafts,prefs})
 }
 function element(type,cls,text){const e=document.createElement(type);e.className=cls;if(text)e.textContent=text;return e}
@@ -30,9 +32,16 @@ function copyButton(text){
 DOMPurify.addHook('uponSanitizeAttribute',(node,attr)=>{
  if(attr.attrName==='class'&&!(node.nodeName==='CODE'&&/^language-[a-z0-9_+#.-]{1,32}$/i.test(attr.attrValue)))attr.keepAttr=false
 })
-function markdown(e,text){
- const html=marked.parse(text||'',{breaks:false,gfm:true})
- e.innerHTML=DOMPurify.sanitize(html,{ALLOWED_TAGS:['p','br','a','strong','em','code','pre','table','tr','td','th','thead','tbody','blockquote','h1','h2','h3','h4','ul','ol','li','del','hr'],ALLOWED_ATTR:['href','class'],ALLOWED_URI_REGEXP:/^https?:\/\//i})
+function markdown(e,text,user=false){
+ const options={breaks:user,gfm:true}
+ if(user){
+  const renderer=new marked.Renderer()
+  renderer.html=token=>String(token.text??token).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  renderer.image=token=>String(token.text||'').replaceAll('<','&lt;')
+  options.renderer=renderer
+ }
+ const html=marked.parse(text||'',options)
+ e.innerHTML=DOMPurify.sanitize(html,{ALLOWED_TAGS:['p','br','a','strong','em','code','pre','table','tr','td','th','thead','tbody','blockquote','h1','h2','h3','h4','h5','h6','ul','ol','li','del','hr'],ALLOWED_ATTR:['href','class'],ALLOWED_URI_REGEXP:/^https?:\/\//i})
  for(const pre of e.querySelectorAll('pre')){
   const code=pre.querySelector('code')
   if(!code)continue
@@ -79,6 +88,34 @@ function thumbnail(r,small=false){
  else observer.observe(img)
  return b
 }
+function pictureCopy(image,text=''){
+ const button=action('copy',async()=>{
+  try{
+   const img=[...document.querySelectorAll('img[data-ref]')].find(el=>el.dataset.ref===image.id&&el.naturalWidth)
+   if(!img)throw Error('loading')
+   const canvas=document.createElement('canvas')
+   canvas.width=img.naturalWidth;canvas.height=img.naturalHeight
+   canvas.getContext('2d').drawImage(img,0,0)
+   const png=new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG')),'image/png'))
+   const data={'image/png':png}
+   if(text)data['text/plain']=new Blob([text],{type:'text/plain'})
+   await navigator.clipboard.write([new ClipboardItem(data)])
+   icon(button,'tick');setTimeout(()=>icon(button,'copy'),1400)
+  }catch{localError(t('复制图片失败，请等待加载完成或点击「再次使用」。','Could not copy. Wait for the image or use Attach again.'))}
+ })
+ button.title=text?t('复制文字和首张图片','Copy text and first image'):t('复制图片','Copy image')
+ button.setAttribute('aria-label',button.title)
+ return button
+}
+function pictureCard(image){
+ const card=element('div','pictureCard'),tools=element('div','pictureTools')
+ const reuse=action('back',()=>post('reusePictures',{refs:[image.id]}))
+ reuse.title=t('再次使用','Attach again');reuse.setAttribute('aria-label',reuse.title)
+ tools.append(pictureCopy(image),reuse)
+ card.append(thumbnail(image),tools)
+ return card
+}
+
 function files(items){
  attachments=items||[]
  $('files').replaceChildren()
@@ -125,7 +162,12 @@ document.addEventListener('paste',e=>{
  const pics=imageFiles(e.clipboardData)
  if(pics.length){
   e.preventDefault();e.stopPropagation()
-  if(!submitting){draft.focus();pasteImages(pics,tabKey)}
+  if(!submitting){
+   draft.focus()
+   const plain=e.clipboardData.getData('text/plain')
+   if(plain){draft.setRangeText(plain,draft.selectionStart,draft.selectionEnd,'end');change()}
+   pasteImages(pics,tabKey)
+  }
  }else if(!e.clipboardData?.types?.length&&document.activeElement===draft&&e.isTrusted)readClipboard(tabKey)
 },true)
 draft.addEventListener('keydown',e=>{
@@ -154,19 +196,98 @@ function toolName(s){
  }
  return [labels[s.action]||labels[s.tool],s.label,s.files?.map(x=>x.split(/[\\/]/).pop()).join(', ')].filter(Boolean).join(' · ')||t('调用工具','Use tool')
 }
-function steps(group){
+const folded=new Set(),openedCommands=new Set()
+function elapsed(ms){
+ const sec=Math.max(0,Math.round(ms/1000))
+ return sec<60?sec+'s':Math.floor(sec/60)+'m '+sec%60+'s'
+}
+function commandLine(step){
+ const run=step.state==='inProgress',failed=step.state==='failed'||step.code!=null&&step.code!==0
+ const stopped=['declined','interrupted','cancelled'].includes(step.state)
+ const id=step.itemId,key=tabKey+':'+id
+ const pane=element('details','cmdRow'+(run?' executing':failed?' failed':''))
+ pane.dataset.item=id
+ const summary=element('summary','cmdLine'),terminal=element('i')
+ terminal.innerHTML='<svg viewBox="0 0 20 20"><rect x="1.6" y="2.7" width="16.8" height="14.6" rx="3.2"/><path d="m5 7 3 3-3 3m5-1h4"/></svg>'
+ const text=element('span','cmdText'),prefix=element('span','cmdState')
+ const duration=step.ms!=null?elapsed(step.ms):''
+ if(run){
+  prefix.dataset.start=step.started||Date.now()
+  prefix.textContent=t('正在运行','Running')
+  text.classList.add('shimmer')
+ }else if(stopped)prefix.textContent=t('命令已停止','Stopped')
+ else if(failed)prefix.textContent=t('命令执行失败','Command failed')+(step.code!=null?' ('+step.code+')':'')+(duration?' · '+duration:'')
+ else prefix.textContent=duration?t('已在 '+duration+' 内运行','Ran in '+duration):t('已执行','Ran')
+ text.append(prefix,document.createTextNode(' '+(step.command||step.label||t('命令详情不可用','Command unavailable')).replace(/\s+/g,' ')))
+ summary.append(terminal,text);pane.append(summary)
+ const body=element('div','cmdBody')
+ function load(){
+  body.replaceChildren(element('pre','cmdSource',step.command||step.label||''))
+  if(!String(id).startsWith('pending-'))post('commandDetail',{id})
+ }
+ pane.append(body)
+ pane.open=openedCommands.has(key)
+ if(pane.open)load()
+ pane.ontoggle=()=>{
+  if(!pane.isConnected)return
+  if(pane.open){openedCommands.add(key);if(!body.childNodes.length)load()}
+  else{openedCommands.delete(key);body.replaceChildren();post('commandDetail',{id:null})}
+ }
+ return pane
+}
+function commandDetail(m){
+ const pane=[...log.querySelectorAll('.cmdRow[open]')].find(e=>e.dataset.item===m.id)
+ if(!pane)return
+ const box=pane.querySelector('.cmdBody')
+ if(!box.querySelector('.codeTitle')){
+  const bar=element('div','codeTitle')
+  bar.append(element('span','',t('命令','Command')),copyButton(m.command))
+  box.prepend(bar);box.querySelector('.cmdSource').textContent=m.command
+ }
+ if(!m.output)return
+ let out=box.querySelector('.cmdOutput')
+ if(!out){
+  out=element('pre','cmdOutput')
+  box.append(element('div','codeTitle',t('输出 · 最近 24,000 字符','Output · last 24,000 characters')),out)
+ }
+ const bottom=out.scrollHeight-out.clientHeight-out.scrollTop<8
+ out.textContent=m.output
+ if(bottom)out.scrollTop=out.scrollHeight
+}
+setInterval(()=>{
+ for(const prefix of log.querySelectorAll('.cmdState[data-start]')){
+  const label=t('正在运行','Running')+' '+elapsed(Date.now()-Number(prefix.dataset.start))
+  if(prefix.textContent!==label)prefix.textContent=label
+ }
+},500)
+function steps(group,recent){
  const first=group[0],key=tabKey+'-'+first.itemId
- const d=element('details','steps'),s=element('summary',''),active=group.some(x=>x.state==='inProgress'),errors=group.filter(x=>['failed','declined'].includes(x.state))
- d.open=expanded.has(key);d.ontoggle=()=>{if(d.isConnected)d.open?expanded.add(key):expanded.delete(key)}
+ const d=element('details','steps'),s=element('summary',''),active=group.some(x=>x.state==='inProgress'),errors=group.filter(x=>['failed','declined','interrupted'].includes(x.state)||x.code!=null&&x.code!==0)
+ const auto=active||recent&&group.some(x=>x.tool==='commandExecution'||x.tool==='imageView')
+ d.open=expanded.has(key)||auto&&!folded.has(key)
+ s.onclick=e=>{
+  e.preventDefault();d.open=!d.open
+  if(d.open){expanded.add(key);folded.delete(key)}else{expanded.delete(key);folded.add(key)}
+ }
  const label=active?t('正在处理','Working'):t('已执行','Completed')
- s.append(element('span','',label+' '+group.length+t(' 个步骤',' steps')))
+ s.append(element('span',active?'shimmer':'',label+' '+group.length+t(' 个步骤',' steps')))
  if(errors.length)s.append(element('small','',errors.length+t(' 项未完成',' incomplete')))
  d.append(s)
  for(const step of group){
-  const line=element('div','task'),run=step.state==='inProgress',bad=['failed','declined'].includes(step.state)
-  line.append(element('span',run?'pending':bad?'bad':'ok',run?'⋯':bad?'!':'✓'),element('span','',toolName(step)))
+  if(step.tool==='commandExecution'){d.append(commandLine(step));continue}
+  const line=element('div','task'),run=step.state==='inProgress',bad=['failed','declined','interrupted'].includes(step.state)
+  line.append(element('span',run?'pending':bad?'bad':'ok',run?'⋯':bad?'!':'✓'),element('span',run?'shimmer':'',toolName(step)))
   if(step.ms!=null)line.append(element('small','',(step.ms/1000).toFixed(1)+'s'))
   d.append(line)
+  if(step.tool==='imageView'&&step.images?.length){
+   const preview=element('div','viewPreview')
+   for(const image of step.images){
+    const button=thumbnail(image)
+    button.setAttribute('aria-label',t('放大图片 ','Enlarge image ')+image.name)
+    preview.append(button,pictureCopy(image))
+   }
+   d.append(preview)
+  }
  }
  return d
 }
@@ -175,26 +296,32 @@ function row(r){
  if(r.type==='user'||r.type==='generated'){
   if(r.images?.length){
    const list=element('div','pictures')
-   for(const img of r.images)list.append(thumbnail(img))
+   for(const img of r.images)list.append(pictureCard(img))
    e.append(list)
   }
   if(r.mentions?.length)e.append(element('div','mentions',r.mentions.join(' · ')))
   if(r.text){
-   const message=element('div','userText',r.text)
+   const message=element('div','userText prose');markdown(message,r.text,true)
    e.append(message)
-   const bar=element('div','actions');bar.append(copyButton(r.text),action('back',()=>{draft.value=r.text;change();draft.focus()}));e.append(bar)
+   const bar=element('div','actions');bar.append(r.images?.length?pictureCopy(r.images[0],r.text):copyButton(r.text),action('back',()=>{if(r.images?.length)post('reusePictures',{refs:r.images.map(x=>x.id)});draft.value=r.text;change();draft.focus()}));e.append(bar)
   }
  }else if(['answer','note','plan'].includes(r.type)){
   if(r.type==='plan')e.append(element('strong','',t('计划','Plan')))
   const body=element('div','prose');markdown(body,r.text||'');e.append(body)
   if(r.images?.length){
    const pics=element('div','pictures')
-   for(const image of r.images)pics.append(thumbnail(image))
+   for(const image of r.images)pics.append(pictureCard(image))
    e.append(pics)
   }
   if(r.type==='answer'&&r.text){
    const bar=element('div','actions')
    bar.append(copyButton(r.text),action('back',()=>{draft.value='> '+r.text.replaceAll('\n','\n> ')+'\n';change();draft.focus()}));e.append(bar)
+  }
+ }else if(r.type==='linkedTurn'){
+  e.append(element('span','',r.text))
+  if(r.key){
+   const open=element('button','',t('打开分支','Open branch'))
+   open.onclick=()=>post('select',{key:r.key});e.append(open)
   }
  }else if(r.type==='checklist'){
   if(r.text)e.append(element('div','',r.text))
@@ -210,11 +337,12 @@ function renderRows(rows,switched=false){
  }
  if(switched||previousKey!==tabKey||log.querySelector('.empty')){log.replaceChildren();previousKey=tabKey}
  notice?.remove()
+ const lastUser=parts.findLastIndex(group=>group[0].type==='user')
  let index=0
  for(const group of parts){
   const data=JSON.stringify(group),old=log.children[index++]
   if(old?.snapshot===data)continue
-  const fresh=group[0].type==='tool'?steps(group):row(group[0])
+  const fresh=group[0].type==='tool'?steps(group,index-1>lastUser):row(group[0])
   fresh.snapshot=data
   if(old){old.querySelectorAll('img').forEach(img=>observer.unobserve(img));old.replaceWith(fresh)}else log.append(fresh)
  }
@@ -240,16 +368,49 @@ function stream(m){
 }
 
 function scroll(){if(stick){log.scrollTop=log.scrollHeight;$('down').hidden=true}}
-log.onscroll=()=>{stick=log.scrollHeight-log.scrollTop-log.clientHeight<72;$('down').hidden=stick}
+let viewWidth=log.clientWidth,viewHeight=log.clientHeight,anchor
+function rememberReadingPoint(){
+ if(stick||!log.clientWidth){anchor=null;return}
+ const rect=log.getBoundingClientRect()
+ const range=document.caretRangeFromPoint?.(rect.left+rect.width*.48,rect.top+18)
+ if(range&&log.contains(range.startContainer)&&range.startContainer.nodeType===Node.TEXT_NODE){
+  const box=range.getBoundingClientRect()
+  if(box.height){anchor={range,offset:box.top-rect.top};return}
+ }
+ const row=[...log.children].find(x=>x.getBoundingClientRect().bottom>rect.top+1)
+ anchor=row?{row,offset:row.getBoundingClientRect().top-rect.top}:null
+}
+function onViewportChange(){
+ if(!log.clientWidth||!log.clientHeight)return
+ viewWidth=log.clientWidth;viewHeight=log.clientHeight
+ if(stick)scroll()
+ else if(anchor){
+  const {range,row,offset}=anchor
+  if(log.contains(row||range.startContainer)){
+   const box=(row||range).getBoundingClientRect()
+   if(box.height)log.scrollTop+=box.top-log.getBoundingClientRect().top-offset
+  }
+ }
+ rememberReadingPoint()
+}
+new ResizeObserver(onViewportChange).observe(log)
+log.onscroll=()=>{
+ if(viewWidth!==log.clientWidth||viewHeight!==log.clientHeight)return
+ stick=log.scrollHeight-log.scrollTop-log.clientHeight<8
+ $('down').hidden=stick
+ rememberReadingPoint()
+}
+
 function status(text){
  notice?.remove();notice=null
- if(text){notice=element('div','live',text);log.append(notice)}
+ if(text){notice=element('div','live');notice.append(element('span','shimmer',text));log.append(notice)}
  scroll()
 }
 function update(){
- $('send').disabled=!working&&((!draft.value.trim()&&!attachments.length)||pendingPaste()||submitting||external||session===undefined)
+ $('send').disabled=!working&&((!draft.value.trim()&&!attachments.length)||pendingPaste()||submitting||external||session===undefined||service&&!selectedModel())
  icon($('send'),working?'stop':'send');title($('send'),working?'stop':'send')
- $('mode').disabled=$('model').disabled=working||submitting
+ $('pickMode').disabled=$('pickModel').disabled=$('mode').disabled=$('model').disabled=working||submitting
+ if(working||submitting)closePicker()
  draft.readOnly=submitting;$('send').classList.toggle('working',working)
 }
 function change(){
@@ -258,9 +419,11 @@ function change(){
 }
 function modelOptions(){
  const list=[...models]
- if(selection&&!list.some(x=>x.id===selection))list.unshift({id:selection,label:selection})
+ if(selection&&!list.some(x=>x.id===selection))list.unshift({id:selection,label:selection.startsWith('api:')?t('模型已停用','Unavailable'):selection})
+ if(!selection&&!service&&list[0]?.provider)list.unshift({id:'',label:'Codex'})
  $('model').replaceChildren(...(list.length?list:[{label:'Codex',id:''}]).map(x=>new Option(x.label,x.id)))
  if(selection)$('model').value=selection
+ syncPicker()
 }
 function drawTabs(m){
  const bar=$('tabs'),prev=bar.scrollLeft
@@ -307,9 +470,12 @@ function show(m){
  const switched=tabKey!==m.key||session!==m.id
  if(switched){
   if(tabKey)positions[tabKey]=stick?null:log.scrollTop
-  session=m.id;tabKey=m.key
+  session=m.id;tabKey=m.key;service=m.provider||''
+  $('pickMode').hidden=false
+  $('sync').hidden=!!service
+  draft.placeholder=service?t('向第三方模型提问 · Ctrl + V 粘贴图片','Ask API model · Paste images'):t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Paste images')
   draft.value=drafts[tabKey]??(session?drafts[String(session)]:null)??''
-  selection=prefs[tabKey]?.model||m.model||'';$('mode').value=prefs[tabKey]?.mode||'agent'
+  closePicker();selection=prefs[tabKey]?.model||m.choice?.model||m.model||'';strength=prefs[tabKey]?.effort||m.choice?.effort||'';$('mode').value=prefs[tabKey]?.mode||(service?'ask':'agent')
   modelOptions();stick=positions[tabKey]==null
  }
  working=!!m.working;submitting=!!m.submitting
@@ -330,14 +496,14 @@ function show(m){
  if(m.rows.length)renderRows(m.rows,switched);files(m.attached)
  if(!stick)log.scrollTop=switched?positions[tabKey]:prev
  status(external?t('Codex 桌面端正在处理…','Codex desktop is working…'):working?t('正在生成…','Working…'):submitting?t('正在连接 Codex…','Connecting to Codex…'):'')
- change();scroll();if(m.focus)draft.focus()
+ change();scroll();rememberReadingPoint();if(m.focus)draft.focus()
 }
 
 function send(){
  if(working){post('stop');return}
  if($('send').disabled)return
  submitting=true;$('alert').hidden=true;status(t('正在连接 Codex…','Connecting to Codex…'));update()
- post('send',{id:session,text:draft.value,model:$('model').value,readOnly:$('mode').value==='ask'})
+ post('send',{id:session,text:draft.value,model:$('model').value,effort:strength,readOnly:$('mode').value==='ask'})
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='imageData'){
@@ -347,7 +513,18 @@ window.addEventListener('message',({data:m})=>{
   return
  }
  if(m.kind==='pasteDone'){requests.delete(m.token);update();return}
+ if(m.kind==='moveDraft'){
+  drafts[m.to]=m.from===tabKey?draft.value:(drafts[m.from]||'')
+  delete drafts[m.from];if(tabKey===m.from)draft.value=''
+  remember();return
+ }
+ if(m.kind==='restoreDraft'){
+  drafts[m.key]=[m.text,m.key===tabKey?draft.value:drafts[m.key]].filter(Boolean).join('\n')
+  if(m.key===tabKey)draft.value=drafts[m.key]
+  remember();return
+ }
  if(m.kind==='tabs'){drawTabs(m);return}
+ if(m.kind==='preferences'&&m.key===tabKey){selection=m.model;strength=m.effort||'';$('mode').value=m.mode;modelOptions();remember();return}
  if(m.kind==='session'){show(m);return}
  if(m.kind==='accepted'){
   delete drafts[m.key];if(m.key===tabKey){draft.value='';stick=true}
@@ -355,7 +532,8 @@ window.addEventListener('message',({data:m})=>{
  }
  if(m.kind==='removed'){delete drafts[m.key];delete prefs[m.key];delete positions[m.key];api.setState({drafts,prefs});return}
  if(m.key&&m.key!==tabKey)return
- if(m.kind==='models'){models=m.models;modelOptions()}
+ if(m.kind==='commandDetail'){commandDetail(m);return}
+ if(m.kind==='models'){models=m.models;modelOptions();update()}
  if(m.kind==='attachments'){$('alert').hidden=true;files(m.items);draft.focus();scroll()}
  if(m.kind==='failure'){status('');$('alert').textContent=m.text;$('alert').hidden=false;submitting=false;update()}
  if(m.kind==='delta'||m.kind==='item')stream(m)
@@ -373,4 +551,108 @@ document.onclick=e=>{
  $('alert').hidden=true;post(k)
 }
 document.onkeydown=e=>{if(e.ctrlKey&&!e.shiftKey&&e.key.toLowerCase()==='l'){e.preventDefault();post('close');return}if(e.altKey&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();const active=$('tabs').querySelector('.current');(e.key==='ArrowLeft'?active?.previousElementSibling:active?.nextElementSibling)?.querySelector('.name')?.click();return}if(e.key==='Escape')$('menu').hidden=true;if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='l'){e.preventDefault();post('new')}}
+let strength='',opened=''
+const levelsText={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'超高',max:'最大',ultra:'极致',persistent:'持续'}
+const levelName=x=>zh?(levelsText[x]||x):x?x.charAt(0).toUpperCase()+x.slice(1):''
+const picker=$('picker'),choices=$('choices'),slider=$('effort'),current=$('currentModel')
+const selectedModel=()=>models.find(x=>x.id===$('model').value)
+const levels=()=>selectedModel()?.levels||[]
+const modeTitle=()=>$('mode').value==='ask'?t('只读','Ask'):'Agent'
+slider.setAttribute('aria-label',t('推理强度','Reasoning effort'))
+function paintLevel(){
+ const all=levels(),label=service?'API':levelName(strength)
+ const n=Math.max(0,all.indexOf(strength))
+ slider.value=String(n)
+ const pct=all.length>1?n/(all.length-1)*100:0
+ slider.parentElement.style.setProperty('--pct',pct+'%')
+ slider.setAttribute('aria-valuetext',label||'—')
+ $('pickModel').querySelector('small').textContent=current.querySelector('small').textContent=label
+ const name=$('model').selectedOptions[0]?.text||'Codex'
+ $('pickModel').title=[name,label].filter(Boolean).join(' · ')
+ current.title=t('切换模型','Switch model')
+}
+function syncPicker(){
+ const info=selectedModel(),all=levels()
+ $('pickModel').dataset.source=info?.provider?'api':'codex'
+ if(service)draft.placeholder=info?.desc?t('发送至 ','Send to ')+info.desc+($('mode').value==='agent'?t(' · 操作需批准',' · Approval required'):''):t('请选择已启用模型','Select an enabled model')
+ if(!all.includes(strength))strength=all.includes(info?.standard)?info.standard:all[0]||''
+ const name=$('model').selectedOptions[0]?.text||'Codex'
+ $('pickModel').querySelector('span').textContent=current.querySelector('b').textContent=name
+ $('pickMode').querySelector('span').textContent=modeTitle()
+ $('pickMode').title=$('mode').title
+ $('levels').hidden=all.length<2
+ slider.max=String(Math.max(0,all.length-1))
+ const ends=$('levels').querySelector('.ends')
+ ends.firstChild.textContent=levelName(all[0]||'')
+ ends.lastChild.textContent=levelName(all.at(-1)||'')
+ $('dots').replaceChildren(...all.map(()=>element('i')))
+ paintLevel()
+ if(opened)drawChoices()
+}
+function closePicker(){
+ opened='';picker.hidden=true
+ for(const b of [$('pickMode'),$('pickModel')])b.setAttribute('aria-expanded','false')
+}
+function drawChoices(){
+ const mode=opened==='mode'
+ const opts=mode?[{id:'agent',label:'Agent',desc:service?t('逐次批准读写和命令','Approve file access and commands'):t('可编辑项目','Edit project files')},{id:'ask',label:t('只读','Ask'),desc:t('仅分析与回答','Read and explain')}]:models
+ choices.replaceChildren()
+ let group
+ for(const opt of opts){
+  const source=opt.provider||'codex'
+  if(!mode&&source!==group&&opts.some(x=>x.provider)){
+   group=source
+   choices.append(element('div','modelGroup',opt.provider?'API · '+opt.desc+' · '+opt.provider.slice(0,5):'Codex'))
+  }
+  const row=element('button','option'),on=opt.id===$(opened).value
+  row.type='button';row.setAttribute('role','option');row.setAttribute('aria-selected',String(on))
+  row.append(element('span','',opt.label))
+  if(opt.desc&&!opt.provider)row.append(element('small','',opt.desc))
+  if(on){const mark=element('i');icon(mark,'tick');row.append(mark)}
+  row.onclick=()=>{
+   if(!mode&&(opt.provider||'')!==service){
+    closePicker();post('switchService',{model:opt.id});return
+   }
+   if(!mode&&$('model').value!==opt.id){strength='';selection=opt.id}
+   $(opened).value=opt.id;syncPicker();remember()
+   if(mode){closePicker();$('pickMode').focus()}
+   else{toggleList(false);if(!$('levels').hidden)slider.focus();else current.focus()}
+  }
+  choices.append(row)
+ }
+}
+function toggleList(visible){
+ choices.hidden=!visible;current.setAttribute('aria-expanded',String(visible))
+ if(visible)choices.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
+}
+function openPicker(key){
+ if(key==='model')post('refreshModels')
+ if(opened===key)return closePicker()
+ closePicker();opened=key
+ const mode=key==='mode',trigger=$(mode?'pickMode':'pickModel')
+ trigger.setAttribute('aria-expanded','true')
+ picker.hidden=false;picker.classList.toggle('modeOnly',mode)
+ picker.setAttribute('aria-label',mode?t('权限模式','Mode'):t('模型与推理强度','Model and effort'))
+ current.hidden=mode;syncPicker();$('levels').hidden=mode||levels().length<2
+ toggleList(mode||levels().length<2||models.some(x=>x.provider))
+ if(mode)choices.querySelector('[aria-selected=true]')?.focus()
+ else if(!$('levels').hidden)slider.focus()
+ else current.focus()
+}
+$('pickMode').onclick=()=>openPicker('mode')
+$('pickModel').onclick=()=>openPicker('model')
+current.onclick=()=>{toggleList(choices.hidden);if(!choices.hidden)choices.querySelector('[aria-selected=true]')?.focus()}
+slider.oninput=()=>{strength=levels()[Number(slider.value)];selection=$('model').value;paintLevel();remember()}
+picker.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){e.preventDefault();const b=$(opened==='mode'?'pickMode':'pickModel');closePicker();b.focus();return}
+ if(!choices.contains(e.target)||!['ArrowUp','ArrowDown'].includes(e.key))return
+ e.preventDefault()
+ const items=[...choices.querySelectorAll('.option')],i=items.indexOf(e.target)
+ items[(i+items.length+(e.key==='ArrowUp'?-1:1))%items.length]?.focus()
+})
+for(const action of ['pointerdown','focusin'])document.addEventListener(action,e=>{
+ if(opened&&!picker.contains(e.target)&&!e.target.closest('.pick'))closePicker()
+})
+window.addEventListener('blur',closePicker)
+
 status(t('正在连接 Codex…','Connecting to Codex…'));post('ready',{width:innerWidth})

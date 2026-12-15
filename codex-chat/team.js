@@ -1,0 +1,227 @@
+'use strict'
+const path=require('node:path'),crypto=require('node:crypto')
+const engine=require('./team-engine')
+module.exports=function register(v,ctx){
+ const w=v.window,ws=v.workspace,zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
+ const configKey='codev.workflow.v1',historyKey='codev.tasks.v1'
+ let panel,controller,source,dirty=false,locked=false,draft=false
+ const defaults=()=>[
+  [t('架构师','Architect'),t('拆解需求，列出实现步骤、接口约定与验收条件。','Break down the request into interfaces, steps and acceptance criteria.')],
+  [t('开发工程师','Developer'),t('依据方案实现需求，给出可直接使用的代码和验证方法。','Implement the plan with usable code and verification steps.')],
+  [t('审查员','Reviewer'),t('审查正确性与边界情况，修正问题，汇总最终交付内容。','Check correctness and edge cases, correct mistakes and deliver the final result.')]
+ ].map(([role,task])=>({id:crypto.randomUUID(),role,task,source:'codex',base:'',model:'',tools:[],enabled:true,review:false}))
+ const previews=new Map()
+ const none={type:'object',properties:{},additionalProperties:false}
+ const tool=(label,description,run,parameters=none)=>({label,spec:{description,parameters},run})
+ function registry(editor){
+  const doc=editor?.document,selection=editor?.selection,version=doc?.version
+  const check=()=>{
+   if(!ws.isTrusted)throw Error(t('需要受信任的工作区','Workspace trust required'))
+   if(!doc||doc.isClosed||doc.version!==version||doc.uri.scheme!=='file'||!ws.getWorkspaceFolder(doc.uri))throw Error(t('请重新选择当前项目内的文件','Select a current project file again'))
+  }
+  const selected=()=>{check();if(!selection||selection.isEmpty)throw Error(t('请在编辑器中先选择代码','Select code in the editor first'));return doc.getText(selection)}
+  return {
+   selection:tool(t('读取选区','Selection'),'Read selected code in the source editor.',()=>selected()),
+   diagnostics:tool(t('文件诊断','Diagnostics'),'Read diagnostics for the source file.',()=>{check();return JSON.stringify(v.languages.getDiagnostics(doc.uri).slice(0,60).map(d=>({line:d.range.start.line+1,message:d.message})))}),
+   files:tool(t('项目文件名','File list'),'List up to 100 workspace filenames.',async()=>{
+    if(!ws.isTrusted)throw Error('Workspace trust required')
+    return (await ws.findFiles('**/*','**/{.git,node_modules,dist,build,.env*,.ssh}/**',100)).map(u=>ws.asRelativePath(u)).join('\n')
+   }),
+   file:tool(t('指定文件','Pick file'),'Ask the user to choose one project text file to share with the team. Declining returns no data.',async(_,signal)=>{
+    if(!ws.isTrusted)throw Error('Workspace trust required')
+    const uri=(await w.showOpenDialog({canSelectMany:false,canSelectFiles:true,canSelectFolders:false,openLabel:t('分享给协作模型','Share with team models')}))?.[0]
+    signal.throwIfAborted()
+    if(!uri||uri.scheme!=='file'||!ws.getWorkspaceFolder(uri))return 'No file shared.'
+    if((await ws.fs.stat(uri)).size>1000000)return 'File too large.'
+    return (await ws.openTextDocument(uri)).getText()
+   }),
+   propose:tool(t('选区改写 · 需确认','Edit selection · approval'),'Propose replacement text for the selected code. The user reviews the diff before applying.',async(args,signal)=>{
+    const original=selected()
+    if(original.length>20000||typeof args.replacement!=='string'||args.replacement.length>60000)throw Error('Invalid replacement size')
+    const uri=v.Uri.from({scheme:'codev-team-diff',path:'/'+crypto.randomUUID()+'/'+path.basename(doc.fileName)})
+    const raw=doc.getText()
+    previews.set(uri.toString(),raw.slice(0,doc.offsetAt(selection.start))+args.replacement+raw.slice(doc.offsetAt(selection.end)))
+    await v.commands.executeCommand('vscode.diff',doc.uri,uri,t('协作 · 预览改动','Team · Preview change'))
+    signal.throwIfAborted()
+    const yes=t('应用改动','Apply change')
+    if(await w.showWarningMessage(t('将预览的修改应用到原选区？','Apply this change to the original selection?'),{modal:true,detail:doc.fileName},yes)!==yes)return 'Declined by user.'
+    signal.throwIfAborted();check()
+    const change=new v.WorkspaceEdit();change.replace(doc.uri,selection,args.replacement)
+    return await ws.applyEdit(change)?'Applied to editor, not saved.':'Edit rejected.'
+   },{type:'object',properties:{replacement:{type:'string'}},required:['replacement'],additionalProperties:false})
+  }
+ }
+ const send=(kind,data={})=>panel?.webview.postMessage({kind,...data})
+ function capture(e){
+  if(e?.document.uri.scheme==='file'){source=e;send('source',{file:path.basename(e.document.fileName),selected:!e.selection.isEmpty})}
+ }
+ const library=require('./team-library')(ctx)
+ const native=require('./team-codex')
+ const getKey=library.key
+ let models=[]
+ async function refresh(){
+  try{models=await native.listModels()}catch{models=[]}
+  send('native',{models})
+ }
+ async function snapshot(){
+  const agents=ctx.globalState.get(configKey)||defaults()
+  const tools=Object.entries(registry()).map(([id,x])=>({id,label:x.label}))
+  for(const a of agents)if(!a.source)a.source=a.base?'api':'codex'
+  await library.bind(agents)
+  send('config',{agents,tools,providers:await library.list(),history:ctx.workspaceState.get(historyKey,[]),project:ws.name||''})
+  capture(source)
+  refresh()
+ }
+ async function save(agents){
+  await library.bind(agents)
+  await ctx.globalState.update(configKey,agents)
+  send('catalog',{agents,providers:await library.list()})
+  dirty=false
+ }
+ const review=async a=>{
+  const signal=controller.signal
+  const canceled=new Promise(resolve=>signal.addEventListener('abort',()=>resolve(null),{once:true}))
+  const next=t('通过','Approve'),back=t('返工','Revise')
+  const res=await Promise.race([canceled,w.showInformationMessage(a.role+' · '+t('是否通过本步结果？','Approve this result?'),next,back)])
+  if(res===next)return {}
+  if(res===back){
+   const feedback=await Promise.race([canceled,w.showInputBox({prompt:t('输入返工要求，返回上一角色','Feedback for the previous role'),ignoreFocusOut:true})])
+   if(feedback?.trim())return {feedback}
+  }
+ }
+ async function receive(m){
+  if(m.kind==='stop'){controller?.abort();return}
+  if(m.kind==='draft'){draft=!!m.value;return}
+  if(m.kind==='dirty'){dirty=true;return}
+  if(locked){if(m.kind==='init')await snapshot();else send('error',{message:t('接口正在处理，请稍后重试','Busy, try again shortly')});send('idle');return}
+  locked=true
+  try{
+   if(m.kind==='init')return await snapshot()
+   if(m.kind==='refresh')return await refresh()
+   if(m.kind==='clear'){
+    const yes=t('清除','Clear')
+    if(await w.showWarningMessage(t('清除当前工作区的协作记录？','Clear team history for this workspace?'),{modal:true},yes)!==yes)return
+    await ctx.workspaceState.update(historyKey,[]);send('history',{history:[]});return}
+   const tools=registry(source),agents=engine.normalize(m.agents,tools)
+   const a=agents.find(x=>x.id===m.id)
+   if(m.kind==='saveApi'||m.kind==='testApi'){
+    if(!a?.model||a.source!=='api'||!a.base)throw Error(t('请填写模型 ID 和接口地址','Enter model ID and API URL'))
+    engine.endpoint(a.base)
+    const secret=String(m.secret||'').trim()
+    if(m.kind==='testApi'){
+     controller=new AbortController()
+     await engine.complete(a,m.clear?'':secret||await getKey(a),[{role:'user',content:'Reply OK.'}],[],controller.signal)
+     send('testedApi');return
+    }
+    await library.bind(agents)
+    if(m.clear||secret)await library.set(a,m.clear?'':secret)
+    await save(agents);send('saved');send('apiSaved');return
+   }
+   if(m.kind==='save'){await save(agents);send('saved');return}
+   if(m.kind==='test'){
+    if(!a?.model)throw Error(t('请填写模型 ID','Enter model ID'))
+    controller=new AbortController()
+    if(a.source==='codex'){
+     await native.runCodex(a,[{content:a.role+' · '+a.task}],tools,{signal:controller.signal,event:()=>{}},true)
+     send('connected',{id:a.id,native:true});return
+    }
+    engine.endpoint(a.base)
+    await engine.complete(a,await getKey(a),[{role:'user',content:'Reply OK.'}],[],controller.signal)
+    send('connected',{id:a.id});return
+   }
+   if(m.kind!=='run')return
+   const enabled=agents.filter(x=>x.enabled),goal=m.goal?.trim()
+   if(!goal||!enabled.length||enabled.some(x=>(x.source!=='codex'&&!x.base)||!x.role||!x.task||!x.model))throw Error(t('请填写目标和所有启用角色的 API、模型、角色与任务。','Enter the goal and complete all enabled agents.'))
+   if(enabled.some(x=>x.source==='codex'&&!models.some(y=>y.id===x.model)))throw Error(t('请刷新 Codex 模型并确认已登录','Refresh Codex models and check sign-in'))
+   if(!ws.isTrusted&&enabled.some(x=>x.tools.length))throw Error(t('使用项目工具前请先信任工作区','Workspace trust required for tools'))
+   const history=ctx.workspaceState.get(historyKey,[])
+   const memory=m.memory&&history.length?history[0].steps.at(-1)?.text.slice(-5000):undefined
+   controller=new AbortController()
+   const yes=t('开始协作','Run team')
+   const detail=enabled.map(x=>x.role+' · '+x.model+' → '+(x.source==='codex'?'Codex':engine.endpoint(x.base))+'\n'+(x.tools.map(k=>tools[k].label).join(' / ')||t('不使用工具','No tools'))).join('\n\n')
+   if(await w.showWarningMessage(t('将目标及各步结果发送给以下模型。工具读取的内容可能经结果传递给后续模型。','Send goal and step results to these models. Tool data may be included in handoffs.'),{modal:true,detail:(memory?t('包含上次任务结果\n','Includes last result\n'):'')+detail},yes)!==yes)return
+   controller.signal.throwIfAborted()
+   await save(agents)
+   controller.signal.throwIfAborted()
+   send('begin')
+   const steps=await engine.execute(agents,tools,goal,memory,{review,key:getKey,signal:controller.signal,event:event=>send('event',{event})})
+   const updated=[{goal,steps,at:Date.now()},...history].slice(0,5)
+   while(updated.length>1&&JSON.stringify(updated).length>350000)updated.pop()
+   await ctx.workspaceState.update(historyKey,updated)
+   draft=false;send('done',{history:updated})
+  }catch(e){send('error',{message:controller?.signal.aborted?t('已停止','Stopped'):String(e.message).slice(0,300)})}
+  finally{controller=null;locked=false;send('idle')}
+ }
+ function open(restored){
+  capture(w.activeTextEditor)
+  if(panel)return panel.reveal()
+  panel=restored||w.createWebviewPanel('codev.team','Codev · '+t('协作','Team'),v.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[ctx.extensionUri]})
+  const web=panel.webview
+  web.options={enableScripts:true,localResourceRoots:[ctx.extensionUri]}
+  panel.iconPath=v.Uri.joinPath(ctx.extensionUri,'brand.png')
+  web.onDidReceiveMessage(receive)
+  panel.onDidDispose(()=>{controller?.abort();panel=null;dirty=false;draft=false})
+  web.html=require('fs').readFileSync(path.join(ctx.extensionPath,'team.html'),'utf8').replaceAll('__NONCE__',crypto.randomBytes(16).toString('hex')).replace('__LANG__',zh?'zh':'en').replace(/ASSET\(([a-z.-]+)\)/g,(_,name)=>web.asWebviewUri(v.Uri.joinPath(ctx.extensionUri,name)).toString())
+ }
+ ctx.subscriptions.push(ws.registerTextDocumentContentProvider('codev-team-diff',{provideTextDocumentContent:u=>previews.get(u.toString())}),ws.onDidCloseTextDocument(d=>previews.delete(d.uri.toString())),w.onDidChangeActiveTextEditor(capture),w.onDidChangeTextEditorSelection(e=>{if(e.textEditor===w.activeTextEditor)capture(e.textEditor)}),v.commands.registerCommand('codev.team',()=>open()),w.registerWebviewPanelSerializer('codev.team',{deserializeWebviewPanel:async p=>open(p)}),{dispose(){controller?.abort();panel?.dispose()}})
+ const busy=()=>locked||dirty||draft
+ busy.configure=async m=>{
+  if(m.kind==='apiList')return library.list()
+  if(m.kind==='apiViewKey'){
+   const p=(await library.list()).find(x=>x.id===m.provider&&x.has)
+   if(!p)return
+   const yes=t('显示密钥','Reveal key')
+   if(await w.showWarningMessage(t('确认显示此接口的完整密钥？','Reveal the full API key?'),{modal:true,detail:p.base},yes)!==yes)return
+   const key=await getKey({source:'api',base:p.base,provider:p.id})
+   if(key)await w.showInformationMessage(p.base,{modal:true,detail:key})
+   return
+  }
+  if(m.kind==='apiDetect'){
+   const base=String(m.base||'').trim(),provider=String(m.provider||'')
+   const url=engine.endpoint(base).slice(0,-'/chat/completions'.length)+'/models'
+   const secret=String(m.secret||'').trim()||(provider?await getKey({base,provider,source:'api'}):'')
+   const headers={Accept:'application/json'}
+   if(secret)headers.Authorization='Bearer '+secret
+   const signal=AbortSignal.timeout(12000)
+   const get=u=>fetch(u,{headers,signal,redirect:'error'})
+   try{
+    let response=await get(url)
+    if(response.status===404&&new URL(url).pathname==='/models'){
+     await response.body?.cancel()
+     response=await get(new URL('/v1/models',url))
+    }
+    if(!response.ok){
+     await response.body?.cancel()
+     if([401,403].includes(response.status))throw Error('auth')
+     throw Error()
+    }
+    const body=await response.json()
+    const rows=Array.isArray(body)?body:body.data||body.models
+    const ids=[...new Set(rows.map(x=>typeof x==='string'?x:x?.id).filter(x=>typeof x==='string'&&x.trim()&&x.length<=160).map(x=>x.trim()))]
+    if(!ids.length)throw Error()
+    return ids
+   }catch(e){if(e.message==='auth')throw Error(t('请检查 API Key 或接口权限。','Check API key or permissions.'));throw Error(t('未能获取模型列表，请检查地址或手动填写模型 ID。','Could not list models. Check URL or enter a model ID.'))}
+  }
+  if(locked)throw Error(t('请等待当前协作完成','Wait for the current workflow'))
+  locked=true
+  try{
+   const [a]=engine.normalize([{id:crypto.randomUUID(),source:'api',base:m.base,model:m.model,provider:m.provider}],{})
+   if(!a.base||!a.model)throw Error(t('请填写接口地址和模型 ID','Enter API URL and model ID'))
+   const url=engine.endpoint(a.base)
+   const records=await library.list()
+   const record=records.find(p=>p.id===a.provider&&engine.endpoint(p.base)===url)
+   if(a.provider&&!record)throw Error(t('请重新选择接口','Select the provider again'))
+   if(!record&&records.some(p=>engine.endpoint(p.base)===url))throw Error(t('该接口已保存，请在上方选择已有接口','Select this existing endpoint above'))
+   const secret=String(m.secret||'').trim()
+   if(m.kind==='apiTest'){
+    await engine.complete(a,secret||await getKey(a),[{role:'user',content:'Reply OK.'}],[],AbortSignal.timeout(20000))
+    return
+   }
+   await library.saveModels(a,Array.isArray(m.ids)?m.ids:[a.model],Array.isArray(m.enabled)?m.enabled:[a.model],secret)
+   const providers=await library.list()
+   send('providers',{providers})
+   return providers
+  }finally{locked=false}
+ }
+ return busy
+}

@@ -1,0 +1,56 @@
+<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src __CSP__; style-src 'nonce-__NONCE__'; script-src 'nonce-__NONCE__'">
+<style nonce="__NONCE__">
+*{box-sizing:border-box}body{margin:0;background:#141518;color:#efeff4;font:14px/1.5 var(--vscode-font-family,system-ui);color-scheme:dark;--muted:#989ba8;--accent:#b3b5fa}main{max-width:1040px;margin:auto;padding:clamp(22px,6vh,72px) clamp(18px,5vw,60px) 40px}button,select,textarea{color:inherit;font:inherit;background:none;border:0}button,select{cursor:pointer;border-radius:8px;transition:background .14s}button:hover,select:hover{background:#2b2c34;color:white}button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}button:disabled{opacity:.5}header,button,.tools,h2,.row,.meta,.identity{display:flex;align-items:center;gap:10px}header,h2{justify-content:space-between}header{margin-bottom:clamp(22px,5vh,55px)}.identity{font-weight:630;font-size:24px;letter-spacing:-.8px}.identity img{width:44px}.version{padding:6px 9px;font-size:12px;color:var(--muted)}svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}h1{font-weight:540;font-size:clamp(22px,3vw,32px);margin:0 0 20px;letter-spacing:-.6px}.composer{border-radius:18px;background:#202126;border:1px solid #34353e;box-shadow:0 8px 24px #0002;overflow:hidden}.composer:focus-within{border-color:#777ab0}textarea{outline:none;width:100%;resize:vertical;padding:21px 22px 0;min-height:100px;font-size:16px;line-height:1.6}textarea::placeholder{color:#858896}.tools{padding:10px 16px 15px;flex-wrap:wrap;gap:6px}.tools label,.tools select{min-width:0;max-width:100%}.tools label{display:flex;align-items:center;gap:3px;padding-left:7px;max-width:36%;color:#c5c7d3}.tools label svg{width:16px}.tools select{font-size:13px;padding:7px 3px;text-overflow:ellipsis;color:#c7c9d3;max-width:34%}.tools label select{max-width:100%}option{background:#25262c}#mode{color:var(--accent);background:#2d2e40;padding:7px}#send{margin-left:auto;background:#b4b6f6;color:#1c1d2c;width:35px;height:35px;justify-content:center;border-radius:11px}#send:hover{background:#d0d1ff}#send svg{stroke-width:2.2}.shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:19px 0 36px}.shortcuts button{justify-content:center;padding:14px 5px;background:#1d1e23;color:#d9dae2}.shortcuts button:hover,.entry:hover{background:#272832}.shortcuts svg,.task svg{color:var(--accent)}.split{display:grid;grid-template-columns:1.13fr 1fr;gap:clamp(24px,5vw,58px)}section,.copy{min-width:0}h2{font-size:15px;font-weight:560;margin:0 0 12px;padding-bottom:12px;border-bottom:1px solid #292a30}h2 button{font-size:12px;font-weight:400;color:var(--muted);padding:4px}.entry{padding:12px 6px;text-align:left;width:100%;gap:12px}.badge{width:35px;height:35px;background:#292b38;color:#bdc1f4;border-radius:10px;display:grid;place-items:center;flex:none}.task .badge{background:transparent;width:22px}.copy{flex:1}.copy span,.copy b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.copy b{font-size:14px;font-weight:510}.copy span,time,p{font-size:12px;color:var(--muted)}.copy span{margin-top:3px}time{font-size:11px}.entry:hover time{color:var(--accent)}.task{align-items:flex-start}.task svg{margin-top:3px}progress{width:100%;accent-color:#acaff2;height:5px}#offline{color:#e1bc85}button[hidden],[hidden]{display:none!important}
+@media(max-width:710px){.split{grid-template-columns:1fr}.shortcuts{grid-template-columns:repeat(2,1fr);gap:8px}.tools label{max-width:48%}.tools{padding:10px}.shortcuts button{font-size:13px}header{margin-bottom:24px}.entry{padding:9px 3px}}
+</style></head><body><main>
+<header><div class="identity"><img src="__BRAND__" alt="">Codev</div><button class="version" id="update"><span id="ver">Codev</span></button></header>
+<progress id="progress" hidden max="100"></progress>
+<h1 id="heading"></h1>
+<div class="composer"><textarea id="text" rows="3"></textarea><div class="tools"><label id="folders"><select id="project"></select></label><select id="model"></select><select id="mode"><option value="agent">Agent</option><option value="ask">Ask</option></select><button id="send"></button></div></div>
+<p id="offline" hidden></p><nav class="shortcuts" id="actions"></nav>
+<div class="split"><section><h2><span id="recent"></span><button id="more"></button></h2><div id="projects"></div></section><section><h2><span id="resume"></span><button id="all"></button></h2><div id="tasks"></div></section></div>
+</main><script nonce="__NONCE__">
+const api=acquireVsCodeApi(),state=api.getState()||{},$=x=>document.getElementById(x),zh=document.documentElement.lang==='zh',t=(a,b)=>zh?a:b,post=(kind,x={})=>api.postMessage({kind,...x})
+const paths={folder:'M3 5h7l2 3h9v11H3Z',clone:'M6 8v8m0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6m0 0c0-6 12 0 12-8m0 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6',new:'M3 5h7l2 3h9v11H3ZM12 11v5m-2.5-2.5h5',remote:'M3 4h18v13H3ZM8 21h8m-4-4v4M7 8l3 2-3 2m6 0h4',send:'M12 20V4m-7 7 7-7 7 7',task:'M3 5h18v13H9l-6 4zM7 10h10m-10 4h6',update:'M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-3m0 5v-5h5'}
+const icon=k=>{let s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');let p=document.createElementNS(s.namespaceURI,'path');p.setAttribute('d',paths[k]);s.append(p);return s}
+function el(tag,text,cls){let x=document.createElement(tag);x.textContent=text||'';x.className=cls||'';return x}
+function label(id,text){$(id).textContent=text}
+label('heading',t('今天想开发什么？','What would you like to build?'));label('recent',t('最近工作区','Recent workspaces'));label('resume',t('继续任务','Resume a task'));label('more',t('查看全部 →','View all →'));label('all',t('对话历史 →','History →'))
+$('text').placeholder=t('描述需求、修复问题，或让 Codex 解释项目代码…','Describe a feature, fix a bug or ask about your code…')
+$('text').value=state.text||'';$('text').oninput=()=>{state.text=$('text').value;api.setState(state);post('draft',{value:!!state.text})}
+$('send').append(icon('send'));$('send').title=t('发送 · Enter','Send · Enter');$('folders').prepend(icon('folder'));$('update').prepend(icon('update'))
+$('model').add(new Option(t('默认模型','Default model'),''))
+$('mode').options[1].text=t('只读','Ask');$('mode').value=state.mode||'agent'
+for(const key of ['model','mode','project'])$(key).onchange=()=>{if(key==='project'&&$(key).value==='...'){$(key).value=state.project||'';return post('choose')}state[key]=$(key).value;api.setState(state)}
+for(const [key,name] of [['open',t('打开项目','Open project')],['clone',t('克隆仓库','Clone repository')],['new',t('新建项目','New project')],['remote',t('远程开发','Remote')]]){
+ const b=el('button',name);b.prepend(icon(key==='open'?'folder':key));b.onclick=()=>post(key);$('actions').append(b)
+}
+const ago=at=>{if(!at)return '';const seconds=(at-Date.now())/1000,format=new Intl.RelativeTimeFormat(zh?'zh':'en',{numeric:'auto'});for(const [unit,n] of [['day',86400],['hour',3600],['minute',60]])if(Math.abs(seconds)>=n)return format.format(Math.trunc(seconds/n),unit);return t('刚刚','Now')}
+function render(id,rows,task){
+ const box=$(id);box.replaceChildren()
+ if(!rows.length)box.append(el('p',task?t('还没有可恢复的任务','No tasks to resume'):t('打开项目后会显示在这里','Opened projects appear here')))
+ for(const x of rows.slice(0,5)){
+  const b=el('button','',task?'entry task':'entry'),badge=el('div','','badge'),copy=el('div','','copy')
+  badge.append(icon(task?'task':'folder'));copy.append(el('b',x.name),el('span',task?x.cwd:[x.stack,x.branch&&'⑂ '+x.branch].filter(Boolean).join('   ·   ')||x.dir))
+  b.append(badge,copy,el('time',ago(x.at)));b.title=(task?x.name+'\n'+x.cwd:x.dir);b.onclick=()=>task?post('resume',{id:x.id}):post('open',{dir:x.dir});box.append(b)
+ }
+}
+let picked
+window.addEventListener('message',({data:m})=>{
+ if(m.kind==='list'){
+  render('projects',m.projects,false);render('tasks',m.tasks,true)
+  const list=$('project');list.replaceChildren(new Option(t('选择项目','Pick project'),''),...m.projects.map(x=>new Option(x.name,x.dir)),new Option(t('浏览…','Browse…'),'...'))
+  if(m.selected!==picked&&picked!==undefined)state.project=m.selected
+  picked=m.selected;list.value=m.projects.some(x=>x.dir===state.project)?state.project:m.selected||'';state.project=list.value
+ }
+ if(m.kind==='models'){for(const x of m.choices)$('model').add(new Option(x.name,x.id));if(state.model)$('model').value=state.model}
+ if(m.kind==='accepted'){$('text').value='';$('text').oninput()}
+ if(m.kind==='idle'&&m.for==='start')$('send').disabled=false
+ if(m.kind==='offline'){$('offline').hidden=false;label('offline',t('无法连接 Codex，请检查本机登录状态。','Codex unavailable. Check your sign-in.'))}
+ if(m.kind==='version'){label('ver','v'+m.current+(m.newer?'  ↑ '+m.latest:''));$('update').title=m.title;$('progress').hidden=m.percent==null;$('progress').value=m.percent||0}
+})
+$('send').onclick=()=>{if(!$('text').value.trim())return $('text').focus();$('send').disabled=true;post('start',{dir:$('project').value,model:$('model').value,mode:$('mode').value,text:$('text').value})}
+$('text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('send').click()}}
+for(const id of ['more','all','update'])$(id).onclick=()=>post(id)
+post('ready');post('draft',{value:!!state.text})
+</script></body></html>
