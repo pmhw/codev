@@ -1,0 +1,40 @@
+Abrir carpeta de Codex
+Elegir conversación de Codex
+Nueva ventana de Codev
+Desactivar atajo de ventana nueva
+Salir
+Atajo ocupado. Usa el menú de la bandeja.
+Conversación
+Directorio de trabajo
+Abrir
+Examinar…
+Carpeta no encontrada.
+Abrir proyecto
+Nuevo archivo
+Preguntar a la IA
+Editar selección con IA
+Iniciar Codex CLI
+Configurar IA
+Área de trabajo
+Aplicar
+Descartar
+Enviar
+Nombre del modelo
+Cambios sugeridos
+Cancelado o tiempo agotado
+Selecciona código.
+¿Cómo quieres editar la selección?
+Escribe una pregunta
+Incluye selección
+Esperando respuesta
+Archivo modificado. Edición cancelada.
+Revisa las diferencias.
+Respuesta vacía.
+Error de edición.
+Comprueba URL, clave y modelo.
+Evita datos sensibles. Puede tener coste.
+Configurado
+URL del servicio con versión
+Clave API (vacío para borrar)
+Solo HTTPS o HTTP local
+Caracteres seleccionados

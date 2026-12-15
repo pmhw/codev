@@ -1,0 +1,5 @@
+Codev.exe
+engine/
+languages/
+*.zip
+.DS_Store

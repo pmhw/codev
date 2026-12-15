@@ -1,0 +1,132 @@
+﻿using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Globalization;
+using System.Text;
+using System.Collections.Generic;
+
+class Codev : Form {
+ [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
+ [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+ [DllImport("kernel32.dll")] static extern ushort GetUserDefaultUILanguage();
+ static string root=AppDomain.CurrentDomain.BaseDirectory;
+ static string profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Codev");
+ static string engine=Path.Combine(root,"engine","VSCodium.exe");
+ static string pref=Path.Combine(profile,"shortcut.txt");
+ static string Q(string s){return "\""+s+"\"";}
+ static string Locale(string name){
+  name=name.ToLowerInvariant();
+  if(name.StartsWith("zh"))return name.Contains("tw")||name.Contains("hk")||name.Contains("mo")||name.Contains("hant")?"zh-tw":"zh-cn";
+  string l=name.Split('-')[0];
+  if(l=="pt")return "pt-br";
+  return "|ja|ko|de|fr|es|it|ru|en|".Contains("|"+l+"|")?l:"en";
+ }
+ static string Lang(){return Locale(CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()).Name);}
+ static string[] labels;
+ static void LoadLabels(){labels=File.ReadAllLines(Path.Combine(root,"i18n",Lang()+".txt"),Encoding.UTF8);}
+ static bool CodexFocused(){
+  try{int pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return Process.GetProcessById(pid).ProcessName.Equals("Codex",StringComparison.OrdinalIgnoreCase);}catch{return false;}
+ }
+ static List<string[]> ReadThreads(){
+  var rows=new List<string[]>();
+  try{
+   var info=new ProcessStartInfo(engine,"--no-warnings "+Q(Path.Combine(root,"codex.cjs"))){UseShellExecute=false,RedirectStandardOutput=true,CreateNoWindow=true,StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=root};
+   info.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
+   using(var p=Process.Start(info)){
+    var result=p.StandardOutput.ReadToEndAsync();
+    if(!p.WaitForExit(4500)){p.Kill();return rows;}
+    foreach(string s in result.Result.Split('\n')){
+     var a=s.TrimEnd('\r').Split('\t');
+     if(a.Length==3&&a[1].Length>2&&a[1][1]==':'&&a[1].IndexOf('"')<0)rows.Add(a);
+    }
+   }
+  }catch{}
+  return rows;
+ }
+ static string Choose(List<string[]> rows){
+  using(var f=new Form{Text=labels[1],Width=820,Height=390,StartPosition=FormStartPosition.CenterScreen,TopMost=true,Font=SystemFonts.MessageBoxFont}){
+   var list=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false};
+   list.Columns.Add(labels[6],265);list.Columns.Add(labels[7],520);
+   var open=new Button{Text=labels[8],Dock=DockStyle.Bottom,Height=40};
+   var browse=new Button{Text=labels[9],Dock=DockStyle.Bottom,Height=34};
+   foreach(var row in rows)list.Items.Add(new ListViewItem(new[]{(row[0]=="1"?"●  ":"")+row[2],row[1]}));
+   string path=null;
+   EventHandler accept=delegate{if(list.SelectedItems.Count>0){path=list.SelectedItems[0].SubItems[1].Text;if(Directory.Exists(path))f.Close();else MessageBox.Show(labels[10],"Codev");}};
+   list.DoubleClick+=accept;open.Click+=accept;
+   browse.Click+=delegate{using(var d=new FolderBrowserDialog()){if(d.ShowDialog()==DialogResult.OK){path=d.SelectedPath;f.Close();}}};
+   f.Controls.Add(list);f.Controls.Add(open);f.Controls.Add(browse);f.AcceptButton=open;
+   if(list.Items.Count>0){list.Items[0].Selected=true;foreach(ListViewItem i in list.Items)if(i.Text.StartsWith("●")){i.Selected=true;i.EnsureVisible();}}
+   f.ShowDialog();return path;
+  }
+ }
+ static void Open(int mode){
+  try{
+   LoadLabels();
+   string path=null;
+   if(mode>0){
+    var rows=ReadThreads();
+    if(mode==1)foreach(var r in rows)if(r[0]=="1"&&Directory.Exists(r[1]))path=r[1];
+    if(path==null)path=Choose(rows);
+    if(path==null||!Directory.Exists(path))return;
+   }
+   string args="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"))+" --new-window";
+   if(path!=null)args+=" "+Q(path.EndsWith("\\")?path+".":path);
+   Process.Start(new ProcessStartInfo(engine,args){UseShellExecute=false,WorkingDirectory=root});
+  }catch(Exception e){MessageBox.Show(e.Message,"Codev");}
+ }
+ NotifyIcon tray;
+ MenuItem shift,alt,off;
+ void Bind(string mode){
+  UnregisterHotKey(Handle,1);
+  if(mode!="off"&&!RegisterHotKey(Handle,1,(uint)(mode=="alt"?0x4003:0x4006),78)){
+   if(mode=="shift")Bind("alt");else Bind("off");
+   MessageBox.Show(labels[5],"Codev");return;
+  }
+  shift.Checked=mode=="shift";alt.Checked=mode=="alt";off.Checked=mode=="off";
+  File.WriteAllText(pref,mode);
+ }
+ Codev(){
+  shift=new MenuItem("Ctrl + Shift + N",delegate{Bind("shift");});
+  alt=new MenuItem("Ctrl + Alt + N",delegate{Bind("alt");});
+  off=new MenuItem(labels[3],delegate{Bind("off");});
+  var menu=new ContextMenu(new MenuItem[]{new MenuItem(labels[0]+"    Ctrl + Alt + O",delegate{Open(1);}),new MenuItem(labels[1]+"    Ctrl + Alt + P",delegate{Open(2);}),new MenuItem(labels[2],delegate{Open(0);}),new MenuItem("-"),shift,alt,off,new MenuItem("-"),new MenuItem(labels[4],delegate{Application.ExitThread();})});
+  tray=new NotifyIcon{Text="Codev",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),ContextMenu=menu,Visible=true};
+  tray.DoubleClick+=delegate{Open(1);};
+  Bind(File.Exists(pref)?File.ReadAllText(pref):"shift");
+  bool a=RegisterHotKey(Handle,2,0x4003,79), b=RegisterHotKey(Handle,3,0x4003,80);
+  if(!a||!b)tray.ShowBalloonTip(5000,"Codev",labels[5]+(a?"":" Ctrl+Alt+O")+(b?"":" Ctrl+Alt+P"),ToolTipIcon.Warning);
+ }
+ protected override void WndProc(ref Message m){if(m.Msg==0x312){int id=m.WParam.ToInt32();Open(id==1?(CodexFocused()?1:0):id-1);}else base.WndProc(ref m);}
+ protected override void Dispose(bool disposing){if(disposing&&tray!=null){for(int i=1;i<4;i++)UnregisterHotKey(Handle,i);tray.Dispose();tray=null;}base.Dispose(disposing);}
+ [STAThread] static int Main(string[] args){
+  Application.EnableVisualStyles();LoadLabels();
+  Directory.CreateDirectory(profile);
+  if(!File.Exists(Path.Combine(profile,".codev-0.3.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+   try{
+    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root};
+    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
+    using(var proc=Process.Start(init)){proc.WaitForExit();if(proc.ExitCode!=0)throw new Exception("Codev setup failed.");}
+   }catch(Exception e){MessageBox.Show(e.Message,"Codev");return 1;}
+  }
+  if(args.Length>0&&args[0]=="--setup")return 0;
+  string arg=args.Length>0?args[0]:"";
+  if(arg=="--test"){
+   var rows=ReadThreads();string report=Lang()+" "+rows.Count;
+   foreach(var row in rows)if(row[0]=="1")report+=" "+row[1];
+   using(var f=new Form()){for(int i=1;i<4;i++){report+=" "+RegisterHotKey(f.Handle,i,(uint)(i==1?0x4006:0x4003),(uint)(77+i));UnregisterHotKey(f.Handle,i);}}
+   File.WriteAllText(Path.Combine(profile,"check.txt"),report);return 0;
+  }
+  bool first;
+  using(var mutex=new Mutex(true,"Local\\CodevLauncher_v2",out first)){
+   if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
+   if(first){using(var app=new Codev()){Application.Run();}}
+  }
+  return 0;
+ }
+}

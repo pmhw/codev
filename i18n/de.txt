@@ -1,0 +1,40 @@
+Codex-Ordner öffnen
+Codex-Chat auswählen
+Neues Codev-Fenster
+Tastenkürzel für neues Fenster deaktivieren
+Beenden
+Tastenkürzel belegt. Bitte Infobereich verwenden.
+Chat
+Arbeitsordner
+Öffnen
+Durchsuchen…
+Ordner nicht gefunden.
+Projekt öffnen
+Neue Datei
+KI fragen
+Auswahl mit KI bearbeiten
+Codex CLI starten
+KI konfigurieren
+Arbeitsbereich
+Anwenden
+Verwerfen
+Senden
+Modellname
+Änderungsvorschlag
+Abbruch oder Zeitüberschreitung
+Bitte Code auswählen.
+Was soll geändert werden?
+Frage eingeben
+Mit Auswahl
+Warten auf Antwort
+Datei geändert. Abgebrochen.
+Bitte Änderungen prüfen.
+Keine Antwort.
+Bearbeitung fehlgeschlagen.
+URL, Schlüssel und Modell prüfen.
+Keine vertraulichen Daten senden. Kosten möglich.
+Konfiguriert
+Dienst-URL mit Version
+API-Schlüssel (leer zum Löschen)
+Nur HTTPS oder lokales HTTP
+Ausgewählte Zeichen

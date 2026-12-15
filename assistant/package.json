@@ -1,0 +1,64 @@
+{
+  "name": "codev-assistant",
+  "displayName": "Codev",
+  "publisher": "codev",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./main.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "codev.edit",
+        "title": "%c0%"
+      },
+      {
+        "command": "codev.ask",
+        "title": "%c1%"
+      },
+      {
+        "command": "codev.config",
+        "title": "%c2%"
+      },
+      {
+        "command": "codev.agent",
+        "title": "%c3%"
+      },
+      {
+        "command": "codev.home",
+        "title": "%c4%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codev.edit",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "codev.ask",
+        "key": "ctrl+alt+j",
+        "mac": "cmd+alt+j"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codev.edit",
+          "when": "editorHasSelection",
+          "group": "1_modification@1"
+        }
+      ]
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ]
+}

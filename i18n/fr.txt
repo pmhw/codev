@@ -1,0 +1,40 @@
+Ouvrir le dossier Codex
+Choisir une conversation Codex
+Nouvelle fenêtre Codev
+Désactiver le raccourci de nouvelle fenêtre
+Quitter
+Raccourci indisponible. Utilisez le menu de notification.
+Discussion
+Dossier de travail
+Ouvrir
+Parcourir…
+Dossier introuvable.
+Ouvrir un projet
+Nouveau fichier
+Interroger l’IA
+Modifier la sélection avec l’IA
+Lancer Codex CLI
+Configurer l’IA
+Espace de travail
+Appliquer
+Ignorer
+Envoyer
+Nom du modèle
+Modifications proposées
+Annulation ou délai dépassé
+Sélectionnez du code.
+Que faut-il modifier ?
+Poser une question
+Sélection incluse
+En attente de réponse
+Fichier modifié. Annulation.
+Vérifiez les différences avant de valider.
+Réponse vide.
+Échec de modification.
+Vérifiez URL, clé et modèle.
+Évitez les données sensibles. Frais possibles.
+Configuré
+URL du service avec version
+Clé API (vide pour effacer)
+HTTPS ou HTTP local uniquement
+Caractères sélectionnés

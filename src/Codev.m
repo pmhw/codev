@@ -1,0 +1,71 @@
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+static EventHotKeyRef hotKey;
+static NSStatusItem *item;
+static void launch(void){
+ NSString *root=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Codev"];
+ NSString *bundle=[[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:@"VSCodium.app"];
+ NSString *path=[NSBundle bundleWithPath:bundle].executablePath;
+ if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return;}
+ NSString *assets=[NSBundle mainBundle].resourcePath;
+ if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.3.0"]]){
+  NSTask *initTask=[NSTask new];
+  initTask.executableURL=[NSURL fileURLWithPath:path];
+  NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
+  env[@"ELECTRON_RUN_AS_NODE"]=@"1";initTask.environment=env;
+  initTask.arguments=@[[assets stringByAppendingPathComponent:@"bootstrap.cjs"],root];
+  NSError *failure=nil;
+  if(![initTask launchAndReturnError:&failure]){[[NSAlert alertWithError:failure] runModal];return;}
+  [initTask waitUntilExit];
+  if(initTask.terminationStatus!=0){NSAlert *alert=[NSAlert new];alert.messageText=@"Codev setup failed";[alert runModal];return;}
+ }
+ NSTask *task=[NSTask new];
+ task.executableURL=[NSURL fileURLWithPath:path];
+ task.arguments=@[@"--user-data-dir",[root stringByAppendingPathComponent:@"data"],@"--extensions-dir",[root stringByAppendingPathComponent:@"extensions"],@"--new-window"];
+ NSError *error=nil;
+ if(![task launchAndReturnError:&error])[[NSAlert alertWithError:error] runModal];
+}
+static OSStatus pressed(EventHandlerCallRef ref,EventRef event,void *data){
+ launch();return noErr;
+}
+@interface Launcher:NSObject
+@end
+@implementation Launcher
+-(void)openWindow:(id)sender{launch();}
+-(void)change:(NSMenuItem *)sender{
+ if(hotKey){UnregisterEventHotKey(hotKey);hotKey=NULL;}
+ NSInteger mode=sender.tag;
+ EventHotKeyID code={'CdEv',1};
+ if(mode && RegisterEventHotKey(kVK_ANSI_N,controlKey|(mode==1?shiftKey:optionKey),code,GetApplicationEventTarget(),0,&hotKey)!=noErr){
+  mode=0;
+  NSAlert *alert=[NSAlert new];alert.messageText=@"快捷键已占用，请在 Codev 菜单切换组合。";[alert runModal];
+ }
+ for(NSMenuItem *m in item.menu.itemArray)if(m.action==@selector(change:))m.state=(mode==m.tag?NSControlStateValueOn:NSControlStateValueOff);
+ [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"shortcut"];
+}
+@end
+int main(void){
+ @autoreleasepool{
+ [NSApplication sharedApplication];
+ [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+ Launcher * __attribute__((objc_precise_lifetime)) controller=[Launcher new];
+ item=[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+ item.button.title=@"Codev";
+ NSMenu *menu=[NSMenu new];
+ [menu addItemWithTitle:@"新建 Codev 窗口" action:@selector(openWindow:) keyEquivalent:@""].target=controller;
+ NSArray *labels=@[@"关闭快捷键",@"Control + Shift + N",@"Control + Option + N"];
+ for(NSInteger i=0;i<3;i++){
+ NSMenuItem *m=[menu addItemWithTitle:labels[i] action:@selector(change:) keyEquivalent:@""];
+ m.target=controller;m.tag=i;
+ }
+ [menu addItemWithTitle:@"退出启动器" action:@selector(terminate:) keyEquivalent:@""];
+ item.menu=menu;
+ EventTypeSpec type={kEventClassKeyboard,kEventHotKeyPressed};
+ InstallApplicationEventHandler(pressed,1,&type,NULL,NULL);
+ [NSUserDefaults.standardUserDefaults registerDefaults:@{@"shortcut":@1}];
+ [controller change:[menu itemAtIndex:1+[NSUserDefaults.standardUserDefaults integerForKey:@"shortcut"]]];
+ launch();[NSApp run];
+ }
+ return 0;
+}
+

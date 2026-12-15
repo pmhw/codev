@@ -1,0 +1,120 @@
+{
+  "name": "codex-chat",
+  "publisher": "codev",
+  "version": "0.2.0",
+  "displayName": "Codev · Codex",
+  "engines": {
+    "vscode": "^1.120.0"
+  },
+  "main": "./index.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Chat history is available. Sending requires workspace trust."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "codev-codex",
+          "title": "Codex",
+          "icon": "bubble.svg"
+        }
+      ]
+    },
+    "views": {
+      "codev-codex": [
+        {
+          "type": "webview",
+          "id": "codev.dialog",
+          "name": "Codex",
+          "icon": "bubble.svg",
+          "contextualTitle": "Codev"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "codev.toggleChat",
+        "title": "Codev · Codex",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "codev.newChat",
+        "title": "%new%",
+        "icon": "$(add)"
+      },
+      {
+        "command": "codev.history",
+        "title": "%history%",
+        "icon": "$(history)"
+      },
+      {
+        "command": "codev.sync",
+        "title": "%sync%",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "codev.context",
+        "title": "%context%",
+        "icon": "$(mention)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "codev.newChat",
+          "group": "navigation@-100"
+        },
+        {
+          "command": "codev.toggleChat",
+          "group": "navigation@-99"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "codev.context",
+          "when": "editorHasSelection",
+          "group": "1_modification@0"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "codev.toggleChat",
+        "key": "ctrl+l",
+        "when": "!terminalFocus && !inQuickOpen",
+        "mac": "cmd+l"
+      },
+      {
+        "command": "codev.newChat",
+        "key": "ctrl+shift+l",
+        "when": "!terminalFocus",
+        "mac": "cmd+shift+l"
+      },
+      {
+        "command": "codev.context",
+        "key": "ctrl+shift+i",
+        "when": "editorTextFocus && editorHasSelection",
+        "mac": "cmd+shift+i"
+      }
+    ],
+    "configuration": {
+      "title": "Codev · Codex",
+      "properties": {
+        "codev.chat.autoFollow": {
+          "type": "boolean",
+          "default": true,
+          "description": "%follow%"
+        }
+      }
+    }
+  }
+}

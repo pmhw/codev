@@ -1,0 +1,40 @@
+Open Codex conversation folder
+Choose Codex conversation folder
+New Codev window
+Disable new window shortcut
+Quit launcher
+Shortcut unavailable. Use the tray menu.
+Conversation
+Working directory
+Open
+Browse folders…
+Folder not found.
+Open project
+New file
+Ask AI
+Edit selection with AI
+Start Codex CLI
+Configure AI
+Developer workspace
+Apply
+Discard
+Send
+Model name
+Proposed changes
+Cancelled or timed out
+Select code first.
+How should the selection change?
+Ask a question
+Selection included
+Waiting for model
+File changed. Edit cancelled.
+Review the diff before applying changes.
+No text returned.
+Edit failed.
+Check the URL, key and model.
+Avoid sensitive data. Charges may apply.
+Configured
+Service URL with version path
+API key (blank to clear)
+Use HTTPS or local HTTP only
+Selected characters

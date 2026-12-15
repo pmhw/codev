@@ -1,0 +1,7 @@
+* text=auto
+*.sh text eol=lf
+*.yml text eol=lf
+*.icns binary
+*.ico binary
+*.gz binary
+*.png binary

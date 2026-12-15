@@ -1,0 +1,40 @@
+Apri cartella Codex
+Scegli conversazione Codex
+Nuova finestra Codev
+Disattiva scorciatoia nuova finestra
+Esci
+Scorciatoia occupata. Usa il menu di notifica.
+Conversazione
+Cartella di lavoro
+Apri
+Sfoglia…
+Cartella non trovata.
+Apri progetto
+Nuovo file
+Chiedi all’IA
+Modifica selezione con IA
+Avvia Codex CLI
+Configura IA
+Area di lavoro
+Applica
+Scarta
+Invia
+Nome modello
+Modifiche proposte
+Annullato o tempo scaduto
+Seleziona il codice.
+Come modificare la selezione?
+Scrivi una domanda
+Selezione inclusa
+In attesa di risposta
+File modificato. Operazione annullata.
+Controlla le differenze.
+Risposta vuota.
+Modifica non riuscita.
+Controlla URL, chiave e modello.
+Evita dati sensibili. Possibili costi.
+Configurato
+URL del servizio con versione
+Chiave API (vuoto per eliminare)
+Solo HTTPS o HTTP locale
+Caratteri selezionati

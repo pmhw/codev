@@ -1,0 +1,21 @@
+$ErrorActionPreference='Stop'
+Set-Location (Split-Path $PSScriptRoot)
+& ./src/build.ps1
+if(!(Test-Path engine.zip)){
+ Invoke-WebRequest 'https://github.com/VSCodium/vscodium/releases/download/1.143.17232/VSCodium-win32-x64-1.143.17232.zip' -OutFile engine.zip
+}
+if((Get-FileHash engine.zip).Hash -ne 'a1090868af8ac0ac04c22d79fdd02246fa115a78daf38a741d8db06df1753c1d'){throw 'Engine checksum mismatch'}
+New-Item -ItemType Directory -Force engine,languages | Out-Null
+tar.exe -xf engine.zip -C engine
+if($LASTEXITCODE){throw 'Engine extraction failed'}
+tar.exe -xf languages.tar.gz -C languages
+if($LASTEXITCODE){throw 'Language extraction failed'}
+$env:ELECTRON_RUN_AS_NODE='1'
+$check=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+& ./engine/VSCodium.exe "$PWD\bootstrap.cjs" $check | Out-Host
+if(!(Test-Path "$check\.codev-0.3.0")){throw 'Setup failed'}
+Remove-Item Env:ELECTRON_RUN_AS_NODE
+7z a -tzip -mx=3 Codev-0.3.0-Windows-x64.zip Codev.exe engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
+if($LASTEXITCODE){throw 'Packaging failed'}
+7z t Codev-0.3.0-Windows-x64.zip
+if($LASTEXITCODE){throw 'Verification failed'}

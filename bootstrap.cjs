@@ -1,0 +1,25 @@
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+const profile=process.argv[2]
+if(!profile||!path.isAbsolute(profile))throw Error('Missing profile')
+const ext=path.join(profile,'extensions'),data=path.join(profile,'data'),user=path.join(data,'User')
+const mark=path.join(profile,'.codev-0.3.0')
+if(fs.existsSync(mark)&&fs.existsSync(path.join(ext,'extensions.json')))process.exit(0)
+for(const dir of [user,ext])fs.mkdirSync(dir,{recursive:true})
+if(!fs.existsSync(path.join(user,'settings.json')))fs.copyFileSync(path.join(__dirname,'settings.json'),path.join(user,'settings.json'))
+function read(f,d){return fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):d}
+function save(f,d){const tmp=f+'.'+process.pid;fs.writeFileSync(tmp,JSON.stringify(d));fs.renameSync(tmp,f)}
+const file=path.join(ext,'extensions.json'),langs=path.join(data,'languagepacks.json')
+let index=read(file,[]),packs=read(langs,{})
+for(const sub of ['assistant','codex-chat','languages']){
+ const src=path.join(__dirname,sub)
+ const pkg=read(path.join(src,'package.json'))
+ const id=pkg.publisher+'.'+pkg.name,version=pkg.version,name=id+'-'+version,dest=path.join(ext,name)
+ fs.cpSync(src,dest,{recursive:true})
+ index=index.filter(x=>x.identifier.id!==id)
+ index.push({identifier:{id},version,location:{$mid:1,path:(process.platform==='win32'?'/':'')+dest.replaceAll('\\','/'),scheme:'file'},relativeLocation:name})
+ for(const loc of pkg.contributes.localizations||[]){
+ const translations=Object.fromEntries(loc.translations.map(t=>[t.id,path.join(dest,t.path)]))
+ packs[loc.languageId]={hash:crypto.createHash('md5').update(id+version).digest('hex'),extensions:[{extensionIdentifier:{id},version}],label:loc.localizedLanguageName,translations}
+ }
+}
+save(file,index);save(langs,packs);fs.writeFileSync(mark,'0.3.0')

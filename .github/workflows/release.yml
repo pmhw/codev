@@ -1,0 +1,47 @@
+name: Build desktop releases
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, arch: windows}
+          - {os: macos-latest, arch: arm64}
+          - {os: macos-latest, arch: x64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        run: ./src/package-win.ps1
+      - if: runner.os == 'macOS'
+        run: bash src/build-mac.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codev-${{ matrix.arch }}
+          path: Codev-*.zip
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    runs-on: ubuntu-latest
+    needs: package
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: codev-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(ls Codev-*.zip | wc -l)" = 3
+          sha256sum Codev-*.zip > SHA256SUMS.txt
+          gh release create v0.3.0 Codev-*.zip SHA256SUMS.txt --title "Codev 0.3.0" --notes-file RELEASE.md --target "$GITHUB_SHA"
