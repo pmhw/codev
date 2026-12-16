@@ -11,7 +11,6 @@ function icon(el,key){el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">
 function title(el,key){el.title=labels[key];el.setAttribute('aria-label',labels[key])}
 document.querySelectorAll('[data-i]').forEach(e=>icon(e,e.dataset.i))
 document.querySelectorAll('[data-do]').forEach(e=>{title(e,e.dataset.do);if(e.closest('#menu'))e.querySelector('span').textContent=e.title})
-document.querySelector('.top .team span').textContent=t('协作','Team')
 $('review').textContent=t('审查','Review')
 $('mode').title=t('Agent 可编辑项目，Ask 只读','Agent can edit, Ask is read-only')
 $('model').title=t('选择模型','Choose model')

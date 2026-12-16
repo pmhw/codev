@@ -124,13 +124,6 @@
           "group": "1_modification@0"
         }
       ],
-      "view/title": [
-        {
-          "command": "codev.team",
-          "when": "view == codev.dialog",
-          "group": "codev@1"
-        }
-      ],
       "scm/inputBox": [
         {
           "command": "codev.generateCommitMessage",

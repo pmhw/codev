@@ -76,6 +76,20 @@ function installDividerWheel(doc){
  apiButton.ondblclick=e=>e.stopPropagation()
  bar.rightContent.prepend(apiButton)
  bar._register({dispose:()=>apiButton.remove()})
+ const teamButton=doc.createElement('button')
+ teamButton.className='codev-team-launch'
+ teamButton.title=t('多智能体协作','Agent team')
+ teamButton.setAttribute('aria-label',teamButton.title)
+ const teamIcon=vector(teamButton,'svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':'true'})
+ vector(teamIcon,'path',{d:'M12 8v4m-6 4v-4h12v4',fill:'none',stroke:'currentColor','stroke-width':1.6,'stroke-linejoin':'round'})
+ for(const [x,y] of [[9,2],[3,16],[15,16]]){
+  vector(teamIcon,'rect',{x,y,width:6,height:6,rx:2,fill:'currentColor'})
+ }
+ apiButton.after(teamButton)
+ teamButton.onclick=()=>run('codev.team')
+ teamButton.ondblclick=e=>e.stopPropagation()
+ bar._register({dispose:()=>teamButton.remove()})
+
 
  const make=(parent,tag,cls,text)=>{
   const el=doc.createElement(tag)
@@ -424,7 +438,9 @@ transform(js,s=>{
  if(!command||!s.includes(anchor))throw Error('Unexpected title bar layout')
  return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
 })
-const cardCss=`.cv-grant-options[hidden]{display:none!important}
+const cardCss=`.codev-team-launch{position:relative;z-index:5;align-self:center;display:grid;place-items:center;flex:0 0 28px;height:28px;margin:0 4px 0 0;padding:0;border:0;border-radius:7px;background:transparent;color:#b9b6ff;cursor:pointer;-webkit-app-region:no-drag}
+.codev-team-launch:hover,.codev-team-launch:focus-visible{background:#818afa22;color:#dfddff}
+.cv-grant-options[hidden]{display:none!important}
 .cv-approval .cv-api-actions.cv-grant-choices{margin-top:10px}
 .cv-grant-more::after{content:' ▾'}
 .cv-grant-more[aria-expanded="true"]::after{content:' ▴'}
