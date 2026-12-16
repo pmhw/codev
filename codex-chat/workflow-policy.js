@@ -1,4 +1,7 @@
 'use strict'
+function resume(goal){
+ return /^(?:(?:刚才|上次|任务|执行)?(?:失败|中断|超时|报错)了?[,， ]*)?(?:可以|能不能|请|帮我)?(?:继续(?:执行|开发|改|做)?|接着(?:做|改)?|按上面(?:做|执行)|再来|重试|再试一次|continue|retry)[吧哦啊嘛吗。！!？? ]*$/i.test(goal.trim())
+}
 function intent(goal,mode){
  if(/(?:先|暂时)?别(?:改|动|写)|不要.{0,8}(?:修改|写入|改动)|只.{0,3}(?:评估|检查|分析|讨论|审查)|不(?:要|用|允许|得|需)?(?:直接|实际|再)?(?:改|写|动|修改|实施)|只(?:做|要|需)?(?:看|分析|审查|评审|检查|读|给方案)|read.only|do not (?:edit|change|modify|implement)|review only/i.test(goal))return 'analysis'
  if(['analysis','plan','develop','autoDev'].includes(mode))return mode
@@ -11,7 +14,7 @@ function create(goal,request,agents,tools,root,t){
  if((!request.intent||request.intent==='auto')&&request.formats?.some(f=>['xlsx','docx','pdf'].includes(f))&&!request.formats.includes('code'))mode='plan'
  if((!request.intent||request.intent==='auto')&&!agents.some(a=>a.tools.includes('edit_project'))&&!request.formats?.includes('code'))mode='analysis'
  const priorMode=request.memory?.mode||intent(request.memory?.goal||'')
- if((!request.intent||request.intent==='auto')&&/^(?:继续|接着|按上面(?:做|执行)|再来|continue)[吧哦啊。！! ]*$/i.test(goal.trim())&&['develop','autoDev'].includes(priorMode))mode='develop'
+ if((!request.intent||request.intent==='auto')&&resume(goal)&&['develop','autoDev'].includes(priorMode))mode='develop'
  const develop=mode==='develop'||mode==='autoDev'
  const changed=new Map(),denied=new Set(),retried=new Set(),answers=new Set(),repairs=new Set()
  const writers=agents.filter(a=>a.tools.includes('edit_project'))
@@ -98,4 +101,4 @@ function create(goal,request,agents,tools,root,t){
  }
  return policy
 }
-module.exports={intent,create}
+module.exports={intent,create,resume}

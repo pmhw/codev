@@ -11,7 +11,7 @@ function identity(root,agents){
  return createHash('sha256').update(JSON.stringify([root,agents.map(a=>[a.id,a.source,a.provider,a.base,a.model,a.contextMode])])).digest('hex')
 }
 async function recall(goal,rows,scope,request,t){
- if(!follow.test(goal)||!rows?.length)return
+ if(!rows?.length||(!follow.test(goal)&&!require('./workflow-policy').resume(goal)))return
  const i=rows.findLastIndex(r=>r.type==='user')
  if(i<0)return
  const user=rows[i],last=rows.slice(i+1)
@@ -25,7 +25,8 @@ async function recall(goal,rows,scope,request,t){
  }
  const outputs=last.filter(r=>r.type==='teamOutput'&&r.text&&r.state!=='running')
  const delivery=last.find(r=>r.type==='delivery')
- return {mode:user.taskMode,goal:excerpt(user.text,1200),anchor:excerpt(user.anchor,800),files:delivery?.files?.slice(0,12),status:delivery?.text,
+ const interrupted=last.filter(r=>r.type==='teamOutput'&&['failed','stopped','incomplete','blocked'].includes(r.state)).map(r=>({role:r.role,state:r.state}))
+ return {interrupted,mode:user.taskMode,goal:excerpt(user.text,1200),anchor:excerpt(user.anchor,800),files:delivery?.files?.slice(0,12),status:delivery?.text,
   outputs:outputs.slice(-3).map(r=>({role:r.role,output:excerpt(r.text,1600)}))}
 }
 const reviewer=a=>/测试|审查|审核|验收|评审|质量|\b(?:qa|tester|reviewer|test engineer)\b/i.test(a.role)

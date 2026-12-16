@@ -23,6 +23,7 @@ function activate(ctx){
  const tabs=new Map(),auto=()=>!!folder()&&v.workspace.getConfiguration('codev.chat').get('autoFollow',true)
  const tell=(kind,data={})=>{if(ready)view?.webview.postMessage({kind,...data})}
  const get=async(method,args)=>{if(!reader||reader.closed)reader=new Server();return reader.request(method,args)}
+ const apiContext=require('./provider-context')
  const providerChat=require('./provider-chat'),library=require('./team-library')(ctx)
  const records=()=>ctx.globalState.get('codev.connections.v1',[])||[]
  const apiModels=()=>providerChat.entries(records())
@@ -76,7 +77,7 @@ function activate(ctx){
   await ctx.workspaceState.update(require('./project-index').key,undefined)
   return true
  }))
- async function providerAgent(a,agent,key,history,signal,response,requestText){
+ async function providerAgent(a,agent,key,history,signal,response,requestText,context){
   const bound=()=>{
    if(!a.cwd||!v.workspace.isTrusted)return false
    const folder=v.workspace.getWorkspaceFolder(v.Uri.file(a.cwd))
@@ -115,6 +116,7 @@ function activate(ctx){
   const event=(job,phase,text,code)=>{
    if(phase==='start'){
     const row={type:'tool',itemId:job.id,state:'inProgress',started:Date.now(),tool:job.shell?'commandExecution':job.edit?'fileChange':job.name==='search_code'?'search':job.name==='list_files'?'listFiles':'read',label:job.shell?'':job.name==='search_code'?cmdLog.mask(job.query):path.basename(job.file)}
+    if(job.edit||job.name==='read_file')row.relative=path.relative(job.root,job.file).split(path.sep).join('/')
     if(job.name==='read_file'&&job.query)row.lookup=cmdLog.mask(job.query).slice(0,100)
     const info={command:cmdLog.mask(job.summary),output:''}
     if(job.shell){row.command=info.command;a.details.set(job.id,info)}
@@ -132,7 +134,7 @@ function activate(ctx){
    if(phase!=='delta')show(a)
    if(a.watch===job.id&&current===a.key)tell('commandDetail',{key:a.key,id:job.id,...info})
   }
-  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,signal,approve,event,requestText,zh:v.env.language.startsWith("zh")})
+  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,signal,approve,event,requestText,context,zh:v.env.language.startsWith("zh")})
  }
 
  async function providerSend(a,m){
@@ -164,9 +166,9 @@ function activate(ctx){
    }
    const content=text.filter(Boolean).join('\n\n')
    if(content)parts.unshift({type:'text',text:content})
-   const history=[]
+   const history=[],context=apiContext.context(a.rows)
    let remaining=images.length?0:3
-   for(const r of a.rows.filter(r=>r.flowAt===undefined&&(r.text||r.images?.length)&&['user','answer'].includes(r.type)&&!r.partial).slice(-24).reverse()){
+   for(const r of apiContext.dialogue(a.rows)){
     const pics=[]
     for(const img of (r.images||[]).slice(0,remaining)){
      const url=await gallery.read(img.id)
@@ -177,12 +179,12 @@ function activate(ctx){
    history.push({role:'user',content:images.length?parts:content})
    signal.throwIfAborted()
    a.turn=crypto.randomUUID()
-   const question={type:'user',itemId:a.turn,text:content,images}
+   const question={type:'user',itemId:a.turn,text:content,images,implement:m.readOnly===false&&apiContext.editing(m.text,context.previous)}
    response={type:'answer',itemId:crypto.randomUUID(),text:'',partial:true}
    a.rows.push(question,response);a.attached.splice(0,sent.length);a.dirty=false
    a.name='API · '+(a.rows[0].text||opt.label).slice(0,32)
    tell('accepted',{key:a.key,id:null});show(a)
-   if(m.readOnly===false)response.text=await providerAgent(a,agent,key,history,signal,response,m.text)
+   if(m.readOnly===false)response.text=await providerAgent(a,agent,key,history,signal,response,m.text,context)
    else await providerChat.complete(agent,key,history,signal,chunk=>{
     response.text+=chunk
     if(current===a.key)tell('delta',{key:a.key,id:response.itemId,text:chunk,type:'answer'})
@@ -193,6 +195,15 @@ function activate(ctx){
    a.error=signal.aborted?tr('已停止生成','Stopped'):opt.desc+' · '+e.message
    if(response&&!response.text){
     const pos=a.rows.indexOf(response)
+    const first=a.rows.findIndex(r=>r.itemId===a.turn)
+    if(first>=0&&pos>first+1){
+     const steps=a.rows.slice(first+1,pos)
+     for(const r of steps)if(r.state==='inProgress')r.state='interrupted'
+     const saved=steps.filter(r=>r.tool==='fileChange'&&r.state==='completed').map(r=>r.relative||r.label)
+     response.text=tr('执行中断','Interrupted')+' · '+cmdLog.mask(a.error).slice(0,240)+'\n\n'+(saved.length?tr('已保存 · ','Saved · ')+saved.join(', '):tr('未确认文件改动。','No verified saves.'))
+     response.partial=false
+     return
+    }
     const questionForCleanup=a.rows[pos-1]
     if(pos>0&&a.rows[pos-1].itemId===a.turn)a.rows.splice(pos-1,2)
     else{if(pos>=0)a.rows.splice(pos,1);return}
@@ -203,7 +214,11 @@ function activate(ctx){
    }
   }finally{
    a.turn=null;a.busy=false;a.apiController=null
-   if(a.rows.length>40)releasePictures(a.rows.splice(0,require('./provider-agent').historyStart(a.rows)))
+   if(a.rows.length>24){
+    const before=a.rows
+    a.rows=apiContext.retained(before)
+    releasePictures(before.filter(r=>!a.rows.includes(r)))
+   }
    if(current!==a.key)a.unread=true
    show(a);save()
   }
@@ -362,7 +377,7 @@ function activate(ctx){
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
   const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
-   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?rows.slice(require('./provider-agent').historyStart(rows)):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
+   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?apiContext.retained(rows):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,relative,implement,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,relative,implement,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
   return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
  function strip(){

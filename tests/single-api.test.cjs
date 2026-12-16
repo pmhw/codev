@@ -119,9 +119,9 @@ test('A 39-call inspection batch leaves room to edit the target and verify it',a
  assert.match(out,/已保存/)
 })
 test('History trimming preserves question and image for 39 steps plus answer',()=>{
- const {historyStart}=require('../codex-chat/provider-agent')
+ const {retained}=require('../codex-chat/provider-context')
  const rows=[{type:'user'},{type:'answer'},{type:'user',images:['shot']},...Array.from({length:39},()=>({type:'tool'})),{type:'answer'}]
- assert.deepEqual(rows.slice(historyStart(rows))[0].images,['shot'])
+ assert.deepEqual(retained(rows),rows)
 })
 test('Exhausted tool rounds and broken markup have distinct outcomes',async t=>{
  const {base,calls}=await server(t,()=>({tool_calls:[{id:'list',type:'function',function:{name:'list_files',arguments:'{"path":"."}'}}]}))
@@ -130,4 +130,26 @@ test('Exhausted tool rounds and broken markup have distinct outcomes',async t=>{
  assert.equal(calls.length,12)
  assert.match(out,/模型请求上限/)
  assert.doesNotMatch(out,/无效工具/)
+})
+
+test('Short follow-up recovers a stale path and re-reads the target before saving',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-recover-')))
+ const file=path.join(root,'cluster.css')
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ let text='.chip { padding: 12px }'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ const call=(name,args)=>({tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+ const replies=[call('read_file',{path:'old.css'}),call('read_file',{path:'cluster.css'}),{content:'建议修改'},
+  call('edit_file',{path:'cluster.css',before:'12px',after:'6px'}),{content:'已完成'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const requestText='失败了可以继续嘛'
+ const context={previous:true,recent:[{read:[{file:'old.css'}]}]}
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,context,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.match(JSON.stringify(calls[0].messages),/old.css/)
+ assert.match(calls[1].messages.at(-1).content,/ENOENT/)
+ assert.match(out,/已保存/)
+ assert.equal(fs.readFileSync(file,'utf8'),'.chip { padding: 6px }')
 })
