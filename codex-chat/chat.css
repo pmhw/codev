@@ -101,7 +101,7 @@ textarea::placeholder{color:#879aba;opacity:1}
  #send.working::after{animation:codevSpin 2.2s linear infinite}
  @keyframes codevSpin{to{transform:rotate(360deg)}}
 }
-#send svg{stroke-width:2.2}
+#send:not(.working) svg{width:18px;height:18px;stroke-width:1.85}
 #files{display:flex;flex-wrap:wrap;gap:4px;max-height:66px;overflow:auto}
 #files button{background:#25324a;padding:3px 8px;font-size:12px;max-width:100%;overflow:hidden;margin-bottom:5px}
 #down{position:absolute;bottom:166px;left:calc(50% - 14px);background:#293854;border-radius:50%;box-shadow:0 3px 10px #0005}
@@ -346,12 +346,35 @@ button.thumbnail,.user button.thumbnail,#files button.thumbnail{display:block;ov
 .teamOutput .prose>:last-child{margin-bottom:0}
 .delivery>p{margin:4px 0 10px;color:#a8b9d4;font-size:12px}
 .deliveryActions button{border:1px solid #3c4d69;border-radius:6px;font-size:12px;height:30px;background:#222e43}
-.deliveryActions button:before{content:"↓";padding-right:5px;color:#aac7ff}
+.deliveryActions button{gap:6px}
+.actionGlyph,.actionGlyph svg{width:15px;height:15px;stroke-width:1.7}
+.deliveryActions .actionGlyph{color:var(--blue)}
+.decisionOption .actionGlyph{color:var(--muted)}
+.decisionOption:hover .actionGlyph,.decisionOption:focus-visible .actionGlyph{color:var(--blue)}
+.decisionOption .suggested{background:color-mix(in srgb,var(--blue) 10%,transparent);border-radius:5px;padding:1px 6px}
+.decisionInput button svg{height:14px;width:14px;stroke-width:1.85}
+.decisionInput button:disabled{opacity:.52}
+@media(prefers-reduced-motion:no-preference){
+ .decisionOption,.decisionInput button,.actionGlyph{transition:color .16s ease,background-color .16s ease,border-color .16s ease,opacity .16s ease}
+}
 .deliveryActions button:hover{background:#334767}
 @media(prefers-reduced-motion:no-preference){
- .teamOutput[data-state=running]:after{content:"";position:absolute;bottom:-1px;left:4%;width:92%;height:2px;background:linear-gradient(90deg,transparent,#9cbfff,transparent) no-repeat;background-size:36% 100%;animation:workSweep 2.4s linear infinite}
+ /* The moving reflection follows only the rounded lower border. */
+ .teamOutput[data-state=running]::after{
+  content:"";position:absolute;inset:auto -1px -1px;height:12px;
+  box-sizing:border-box;pointer-events:none;padding:0 1px 1px;
+  border-bottom-left-radius:inherit;border-bottom-right-radius:inherit;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  background:radial-gradient(ellipse 50% 100% at 50% 100%,var(--sweep,#9cbfff),transparent) no-repeat;
+  background-size:40% 100%;animation:workSweep 3.6s linear infinite
+ }
  .teamOutput[data-state=running] .teamOutputMeta span:before{animation:workBeat 1.5s ease-in-out infinite}
- @keyframes workSweep{from{background-position:-60% 0}to{background-position:160% 0}}
+ @keyframes workSweep{
+  0%{background-position:-66.667% 0;opacity:0}
+  15%,85%{opacity:.94}
+  100%{background-position:166.667% 0;opacity:0}
+ }
  @keyframes workBeat{50%{opacity:.38;transform:scale(.8)}}
 }
 
@@ -407,10 +430,10 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .tinted #menu,.tinted .flowTip{border-color:color-mix(in srgb,var(--edge),white 9%);box-shadow:0 10px 32px #0006}
 .tinted .flowMember,.tinted #title{border-color:var(--edge)}
 .tinted .flowMember span,.tinted .teamOutputMeta small,.tinted .teamOutputSteps,.tinted .transfer,.tinted .delivery>p,.tinted .flowTip>span{color:var(--muted)}
-.tinted .flowMember small,.tinted .teamOutputMeta .ordinal,.tinted .deliveryActions button:before,.tinted .teamOutput[data-state=running] .teamOutputMeta span{color:var(--accent)}
+.tinted .flowMember small,.tinted .teamOutputMeta .ordinal,.tinted .deliveryActions .actionGlyph,.tinted .teamOutput[data-state=running] .teamOutputMeta span{color:var(--accent)}
 .tinted .flowMember small.native{background:color-mix(in srgb,var(--secondary) 10%,var(--card));color:var(--secondary)}
 .tinted .teamOutput[data-state=running]{background:var(--subtle);border-color:var(--outline)}
-.tinted .teamOutput[data-state=running]:after{background-image:linear-gradient(90deg,transparent,var(--accent),transparent)}
+.tinted .teamOutput[data-state=running]:after{--sweep:var(--accent)}
 .tinted .runPoint[data-state=running]:before{background:var(--accent)}
 .tinted #composer:focus-within{border-color:color-mix(in srgb,var(--accent) 65%,var(--edge));box-shadow:0 0 0 2px var(--wash)}
 .tinted #draft{color:var(--ink)!important;caret-color:var(--accent)}
@@ -423,9 +446,78 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .tinted #send.working:hover{background:#462833;color:#ffb2bd}
 .tinted.palette-jade .teamOutput[data-state=running] .teamOutputMeta span{color:var(--secondary)}
 .tinted.palette-jade .runPoint[data-state=running]:before{background:var(--secondary)}
-.tinted.palette-jade .teamOutput[data-state=running]:after{background-image:linear-gradient(90deg,transparent,var(--secondary),transparent)}
+.tinted.palette-jade .teamOutput[data-state=running]:after{--sweep:var(--secondary)}
 .tinted .flowMember b,.tinted .userText.prose,.tinted .prose,.tinted .rail button{color:var(--ink)}
 .tinted .prose a,.tinted .tools .pick small,.tinted #currentModel small{color:var(--accent)}
 .tinted .prose pre,.tinted .prose :not(pre)>code,.tinted .codeTitle{background:var(--surface);border-color:var(--edge)}
 .tinted #choices .option[aria-selected=true]{background:var(--wash);color:var(--accent)}
 .tinted button:focus-visible{outline-color:var(--accent)}
+.teamOutput .brief{margin:6px 0;line-height:1.65;font-size:13px;overflow-wrap:anywhere}
+.fullOutput>summary{cursor:pointer;font-size:12px;color:var(--blue);width:fit-content}
+.fullOutput[open]>summary{margin-bottom:9px}
+.fullOutput .prose{border-top:1px solid var(--line);padding-top:8px}
+.teamOutput:has(.teamOutputSteps[open]) .savedLine,.teamOutput[data-state=running] .savedLine{display:none}
+.savedLine{font-size:12px;color:#8ad8bc;margin-top:6px}
+.partialLine{font-size:12px;color:#e5bd85}
+.deliveryActions .openDelivery{color:var(--blue);background:var(--panel);border-color:var(--line)}
+
+
+.permissionCard{margin:4px var(--gutter) 10px;flex:none;max-height:min(46vh,390px);display:flex;flex-direction:column;gap:8px;overflow:auto;border:1px solid var(--outline,var(--line));border-radius:12px;padding:12px;background:var(--panel);font-size:13px}
+.permissionCard[hidden]{display:none}
+.permissionBody{overflow:auto;min-height:42px;overflow-wrap:anywhere}
+.permissionPath{color:var(--blue);font-size:12px}
+.permissionScope{font-size:12px;color:var(--muted);margin-top:6px}
+.permissionBody pre{margin:4px 0 0;padding:7px;white-space:pre-wrap;border-radius:5px;font:12px/1.6 Consolas,monospace}
+.permissionBody .before{background:#e5657015;color:#ffacb3}
+.permissionBody .after{background:#45c49f15;color:#95e5bc}
+.permissionBar{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.permissionBar button{font-size:12px;padding:0 8px;background:var(--surface);color:var(--ink);height:29px}
+.permissionBar .primary{color:var(--bg);background:var(--blue)}
+.teamOutputSteps summary{display:flex;align-items:center;gap:7px;width:100%;font-size:12px}
+.teamOutputSteps summary:before{content:'›';font-size:15px;line-height:1}
+.teamOutputSteps[open] summary:before{transform:rotate(90deg)}
+.stepCount{flex:none}
+.stepLatest{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--blue)}
+.teamOutputSteps[open] .stepLatest{display:none}
+.stepHistory{max-height:215px;overflow:auto;margin:6px 0;border-left:1px solid var(--line);padding-left:10px}
+.stepHistory div{padding:3px 0;overflow-wrap:anywhere;font-size:12px}
+.stepHistory div:first-child{color:var(--blue)}
+@media(prefers-reduced-motion:no-preference){
+ .teamOutput[data-state=running] .stepLatest{background:linear-gradient(105deg,var(--blue) 32%,var(--ink) 49%,var(--blue) 66%) 100% 0/270% 100%;background-clip:text;color:transparent;animation:stepEnter .26s ease-out,stepLight 3.4s linear infinite}
+ @keyframes stepEnter{from{opacity:.82;transform:translateY(4px)}to{opacity:1;transform:none}}
+ @keyframes stepLight{to{background-position:-60% 0}}
+}
+.flowIntent{font-size:12px;cursor:pointer;color:var(--blue);max-width:108px;padding:2px 3px;border-radius:5px}
+.flowIntent option{background:var(--panel);color:var(--ink)}
+.flowIntent:focus-visible,.decisionOption:focus-visible,.decisionInput:focus-within{outline:1px solid var(--blue)}
+.decisionTitle{font-size:12px;color:var(--blue)}
+.decisionBody{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;min-height:40px;overflow:auto}
+.permissionCard .decisionOption{width:100%;height:auto;flex:none;text-align:left;white-space:normal;justify-content:space-between;gap:8px;line-height:1.5;padding:7px 10px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.decisionOption span{overflow-wrap:anywhere}
+.decisionOption small{color:var(--muted);flex:none}
+.decisionOption:first-of-type small,.decisionOption:hover{color:var(--blue)}
+.permissionCard .decisionOption:hover{border-color:var(--blue)}
+.decisionInput{display:flex;align-items:center;border-radius:7px;border:1px solid var(--line);padding:4px 6px}
+.decisionInput textarea{min-height:24px;font-size:13px}
+.decisionInput button{height:24px;width:24px;background:var(--blue);color:var(--bg);border-radius:50%}
+.deliveryActions .fileLink{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left;height:auto;padding:6px}
+.teamOutput[data-state=blocked] .teamOutputMeta span,.runPoint[data-state=blocked]{color:#f3bc79}
+.verifyCommand{font:12px/1.6 var(--vscode-editor-font-family,monospace);min-height:78px}
+.teamOutput[data-state=incomplete] .teamOutputMeta span{color:#f3bc79}
+.decisionOption:has(.suggested) ~ .decisionOption .actionGlyph{opacity:0}
+.decisionOption:has(.suggested) ~ .decisionOption:is(:hover,:focus-visible) .actionGlyph{opacity:1}
+@media(hover:none){.decisionOption:has(.suggested) ~ .decisionOption .actionGlyph{display:none}}
+.permissionCard .priorGoal span{max-height:5.8em;overflow-y:auto;white-space:pre-wrap}
+.permissionCard:has(.priorGoal){max-height:min(59vh,470px)}
+.priorGoal .actionGlyph{opacity:0}
+.priorGoal:is(:hover,:focus-visible) .actionGlyph{opacity:1}
+.enableEdits{margin:0 0 6px;padding:4px 9px;border:1px solid var(--line);border-radius:7px;font-size:12px;color:var(--blue);background:var(--surface)}
+.enableEdits:hover,.enableEdits:focus-visible{border-color:var(--blue)}
+.enableEdits[hidden]{display:none}
+.toolFailure{font-size:12px;color:var(--muted);margin:0 8px 6px 23px;overflow-wrap:anywhere;line-height:1.45}
+.steps>summary.activitySummary{max-width:100%;display:grid;grid-template-columns:auto auto auto 1fr;gap:3px 7px;align-items:center}
+.activitySummary .activityText{grid-column:1/-1;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:1.65}
+.activityText:not(.shimmer){color:var(--ink)}
+.activitySummary .stepTotal{font-size:12px;color:var(--muted)}
+.steps>summary.activitySummary:after{margin:0 3px;justify-self:start}
+.activitySummary:hover .stepTotal{color:var(--blue)}

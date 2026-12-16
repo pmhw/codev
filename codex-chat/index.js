@@ -73,16 +73,24 @@ function activate(ctx){
  ctx.subscriptions.push(v.commands.registerCommand('codev.revokeApiGrants',async()=>{
   grantEpoch++
   await ctx.workspaceState.update(grantKey,undefined)
+  await ctx.workspaceState.update(require('./project-index').key,undefined)
   return true
  }))
- async function providerAgent(a,agent,key,history,signal,response){
-  if(!local(a))throw Error(tr('请先打开对应的受信任项目','Open the matching trusted folder'))
+ async function providerAgent(a,agent,key,history,signal,response,requestText){
+  const bound=()=>{
+   if(!a.cwd||!v.workspace.isTrusted)return false
+   const folder=v.workspace.getWorkspaceFolder(v.Uri.file(a.cwd))
+   if(folder?.uri.scheme!=='file')return false
+   const rel=path.relative(fs.realpathSync(folder.uri.fsPath),fs.realpathSync(a.cwd))
+   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
+  }
+  if(!bound())throw Error(tr('请先打开对应的受信任项目','Open the matching trusted folder'))
   const jobs=new Map()
   const scope=crypto.createHash('sha256').update(JSON.stringify([fs.realpathSync(a.cwd),agent.provider,require('./team-engine').endpoint(agent.base),agent.model])).digest('hex')
   let taskEpoch=-1
   const approve=async job=>{
    signal.throwIfAborted()
-   if(!v.workspace.isTrusted||!local(a)||fs.realpathSync(a.cwd)!==job.root)return false
+   if(!bound()||fs.realpathSync(a.cwd)!==job.root)return false
    const allowed=ctx.workspaceState.get(grantKey,{})?.[scope]
    if(taskEpoch===grantEpoch||allowed==='always'||allowed==='reads'&&!job.edit&&!job.shell)return true
    const epoch=grantEpoch
@@ -106,7 +114,8 @@ function activate(ctx){
   }
   const event=(job,phase,text,code)=>{
    if(phase==='start'){
-    const row={type:'tool',itemId:job.id,state:'inProgress',started:Date.now(),tool:job.shell?'commandExecution':job.edit?'fileChange':job.name==='list_files'?'listFiles':'read',label:job.shell?'':path.basename(job.file)}
+    const row={type:'tool',itemId:job.id,state:'inProgress',started:Date.now(),tool:job.shell?'commandExecution':job.edit?'fileChange':job.name==='search_code'?'search':job.name==='list_files'?'listFiles':'read',label:job.shell?'':job.name==='search_code'?cmdLog.mask(job.query):path.basename(job.file)}
+    if(job.name==='read_file'&&job.query)row.lookup=cmdLog.mask(job.query).slice(0,100)
     const info={command:cmdLog.mask(job.summary),output:''}
     if(job.shell){row.command=info.command;a.details.set(job.id,info)}
     jobs.set(job.id,{row,info})
@@ -115,14 +124,15 @@ function activate(ctx){
    const {row,info}=jobs.get(job.id)
    if(phase==='delta')info.output=cmdLog.mask((info.output+text).slice(-24000))
    if(phase==='end'){
+    if(code&&!job.shell)row.failure=cmdLog.mask(text).slice(0,220)
     row.code=code;row.state=code?'failed':'completed';row.ms=Date.now()-row.started
     info.output=cmdLog.mask(text).slice(-24000);row.hasOutput=!!info.output
    }
-   if(job.shell)terminalEvent(a,job.id,phase,info,phase==='delta'?text:row)
+   // Provider commands stream to expandable chat rows without opening an IDE terminal.
    if(phase!=='delta')show(a)
    if(a.watch===job.id&&current===a.key)tell('commandDetail',{key:a.key,id:job.id,...info})
   }
-  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,signal,approve,event})
+  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,signal,approve,event,requestText,zh:v.env.language.startsWith("zh")})
  }
 
  async function providerSend(a,m){
@@ -172,7 +182,7 @@ function activate(ctx){
    a.rows.push(question,response);a.attached.splice(0,sent.length);a.dirty=false
    a.name='API · '+(a.rows[0].text||opt.label).slice(0,32)
    tell('accepted',{key:a.key,id:null});show(a)
-   if(m.readOnly===false)response.text=await providerAgent(a,agent,key,history,signal,response)
+   if(m.readOnly===false)response.text=await providerAgent(a,agent,key,history,signal,response,m.text)
    else await providerChat.complete(agent,key,history,signal,chunk=>{
     response.text+=chunk
     if(current===a.key)tell('delta',{key:a.key,id:response.itemId,text:chunk,type:'answer'})
@@ -193,13 +203,34 @@ function activate(ctx){
    }
   }finally{
    a.turn=null;a.busy=false;a.apiController=null
-   if(a.rows.length>40)releasePictures(a.rows.splice(0,a.rows.length-40))
+   if(a.rows.length>40)releasePictures(a.rows.splice(0,require('./provider-agent').historyStart(a.rows)))
    if(current!==a.key)a.unread=true
    show(a);save()
   }
  }
 
  const delivery=require('./deliverables')
+ const inlineJobs=new Map()
+ ctx.subscriptions.push(v.commands.registerCommand('codev.workflowReview',id=>inlineJobs.get(id)?.()||false))
+ function askInline(a,data,signal){
+  const id=crypto.randomUUID()
+  const open=()=>new Promise(resolve=>{
+   if(signal?.aborted||!tabs.has(a.key))return resolve(false)
+   const cancel=()=>finish(false)
+   const finish=value=>{
+    if(!a.reviews?.delete(id))return
+    signal?.removeEventListener('abort',cancel)
+    resolve(value);show(a)
+   }
+   a.reviews??=new Map()
+   a.reviews.set(id,{card:{...data,id},finish})
+   signal?.addEventListener('abort',cancel,{once:true})
+   if(current!==a.key)a.unread=true
+   show(a)
+  })
+  inlineJobs.set(id,()=>{inlineJobs.delete(id);return open()})
+  return Promise.resolve(v.commands.executeCommand('codev.reviewOperation',{id,inlineWorkflow:true})).finally(()=>inlineJobs.delete(id))
+ }
  const flowChat=require('./workflow-chat')
  function workflowInfo(a){
   if(!a.workflow)return
@@ -208,7 +239,7 @@ function activate(ctx){
   return {name:a.workflow==='@auto'?tr('自动协作','Auto workflow')+(info?' · '+info.name:''):info?.name||a.name,members:info?.members||[]}
  }
  async function chooseWorkflow(a){
-  if(!teamBusy.workflows||a.busy)return
+  if(!teamBusy.workflows||a.busy||a.reviews?.size)return
   const options=teamBusy.workflows().map(workflow=>({label:workflow.name,description:tr(workflow.count+' 个启用角色 · 任务发送至所配置的模型',workflow.count+' enabled roles · sends the task to configured models'),workflow}))
   const edit={label:tr('$(edit) 打开工作流编辑器','$(edit) Open workflow editor')}
   const auto={label:tr('$(sparkle) 自动识别与交付','$(sparkle) Auto route and deliver'),description:tr('根据任务类型匹配已保存的工作流','Match saved workflows to the requested deliverable'),workflow:{id:'@auto',name:tr('自动协作','Auto workflow')}}
@@ -229,7 +260,7 @@ function activate(ctx){
   const controller=a.apiController=new AbortController()
   const task=m.text.trim()
   const runId=crypto.randomUUID()
-  let node,started=false
+  let node,started=false,reroute=''
   a.busy=true;a.error='';show(a)
   const flowAt=a.rows.findLast(r=>r.itemId&&r.flowAt===undefined)?.itemId||''
   const push=(...rows)=>{for(const row of rows){row.flowAt=flowAt;a.rows.push(row)}}
@@ -251,14 +282,14 @@ function activate(ctx){
    }
    if(!chosen)throw Error(tr('工作流已移除，请重新选择。','Workflow missing. Select it again.'))
    controller.signal.throwIfAborted()
-   const result=await teamBusy.runWorkflow(chosen.id,task,{shared,
+   const result=await teamBusy.runWorkflow(chosen.id,task,{shared,prior:a.rows.slice(),intent:m.intent,ask:(data,signal)=>askInline(a,data,signal),
     formats,
     cwd:a.cwd,signal:controller.signal,
-    begin(){
+    begin(intent,audience,memory,taskMode){
      if(shared)a.attached.shift()
      started=true;a.turn=runId;a.dirty=false
      a.routed=chosen.id
-     push({type:'user',itemId:runId,text:task},{type:'linkedTurn',text:tr('执行计划','Delivery plan')+' · '+chosen.name+' · '+formats.join(' / ')+(shared?' · '+shared.name:'')})
+     push({type:'user',itemId:runId,text:task,taskMode,audience,anchor:memory?.anchor||memory?.goal},{type:'linkedTurn',text:tr('执行计划','Delivery plan')+' · '+chosen.name+' · '+intent+(memory?tr(' · 已承接上文',' · Context linked'):'')+' · '+formats.join(' / ')+(shared?' · '+shared.name:'')})
      tell('accepted',{key:a.key,id:a.id});show(a)
     },
     event(event){
@@ -266,7 +297,8 @@ function activate(ctx){
       if(node){
        if(node.state==='review')node.state='complete'
        const sources=event.sources??[node.role]
-       push({type:'linkedTurn',text:sources.length?sources.join(' · ')+' → '+event.role:tr('独立执行','Independent')+' · '+event.role})
+       push({type:'linkedTurn',text:reroute|| (node.position===event.index+1?tr('继续实施','Continuing')+' · '+event.role:sources.length?sources.join(' · ')+' → '+event.role:tr('独立执行','Independent')+' · '+event.role)})
+       reroute=''
       }
       node={type:'teamOutput',position:event.index+1,total:event.total,itemId:crypto.randomUUID(),role:event.role,model:event.model,text:'',state:'running',steps:[]}
       append(node)
@@ -274,17 +306,25 @@ function activate(ctx){
       const chunk=event.text.slice(0,Math.max(0,32000-node.text.length))
       node.text+=chunk
       if(current===a.key)tell('delta',{key:a.key,id:node.itemId,text:chunk,type:'teamOutput'})
+     }else if(event.type==='preview'&&node){
+      node.text=event.text;node.state='checking';show(a)
+     }else if(event.type==='blocked'&&node){
+      node.text=event.text;node.state=event.verified?'incomplete':'blocked';show(a)
      }else if(event.type==='output'&&node){
       node.text=event.text;node.state='complete';show(a)
      }else if(node){
       if(event.type==='review')node.state='review'
-      if(event.type==='feedback')node.state='revision'
-      node.steps.push(event.type==='tool'?({read_project:tr('请求读取源码','Request source'),files:tr('列出项目文件','List files'),file:tr('读取共享附件','Read attachment')})[event.name]||event.name:event.type==='feedback'?event.text:({review:tr('等待人工审核','Awaiting approval'),retry:tr('正在重试','Retrying')})[event.type]||event.type)
+      if(event.type==='feedback'){node.state='revision';reroute=event.label||''}
+      node.steps.push(event.type==='tool'?({diagnostics:tr('检查项目文件诊断','Check file diagnostics'),ask_decision:tr('确认方案','Decide approach'),edit_project:tr('请求修改源码','Request source edit'),read_project:tr('请求读取源码','Request source'),files:tr('列出项目文件','List files'),file:tr('读取共享附件','Read attachment')})[event.name]||event.name:event.type==='feedback'?event.text:({review:tr('等待人工审核','Awaiting approval'),retry:tr('正在重试','Retrying')})[event.type]||event.type)
       show(a)
      }
     }
    })
    if(node?.state==='review')node.state='complete'
+   if(result.blocked){
+    append({type:'delivery',itemId:crypto.randomUUID(),blocked:true,text:result.blocked,files:result.files})
+    return
+   }
    const final=result.steps.at(-1)?.text
    if(final){
     const exports=['md']
@@ -292,16 +332,21 @@ function activate(ctx){
     if(formats.includes('xlsx')&&result.table)exports.push('xlsx')
     if(formats.includes('pdf'))exports.push('html')
     const missing=formats.includes('xlsx')&&!result.table
-    const notes=[tr('节点已完成','Nodes completed')+' '+result.steps.length]
+    const notes=[tr('节点已完成','Nodes completed')+' '+new Set(result.steps.map(s=>s.id)).size]
+    if(result.cycles)notes.push(tr('已返工复核 '+result.cycles+' 轮',result.cycles+' revision rounds'))
     if(missing)notes.push(tr('报表结构未通过校验，保留文字结果','Table validation failed. Text results are available.'))
     if(formats.includes('pdf'))notes.push(tr('可导出打印版 HTML，再打印为 PDF','Export print-ready HTML and print to PDF'))
-    if(formats.includes('code'))notes.push(tr('代码改动与测试状态请查看执行记录','See activity for code changes and test status'))
+    if(result.develop){
+     notes.push(tr('已保存 '+result.files.length+' 个文件',result.files.length+' files saved'))
+     if(result.errors.length)notes.push(tr('编辑器报错 ','Editor errors ')+result.errors.join(', '))
+     notes.push(result.verification||tr('未运行构建或测试','Build and tests not run'))
+    }
     append({type:'delivery',itemId:crypto.randomUUID(),text:notes.join(' · '),
-     exports,content:final.slice(0,100000),table:result.table?.slice(0,5001)})
+     files:result.files,exports,content:final.slice(0,100000),table:result.table?.slice(0,5001)})
    }
   }catch(e){
    a.error=controller.signal.aborted?tr('协作已停止','Workflow stopped'):e.message
-   if(started&&node&&['running','review'].includes(node.state))node.state=controller.signal.aborted?'stopped':'failed'
+   if(started&&node&&['running','checking','review'].includes(node.state))node.state=controller.signal.aborted?'stopped':'failed'
   }finally{
    a.busy=false;a.turn=null;a.apiController=null
    show(a);save()
@@ -317,7 +362,7 @@ function activate(ctx){
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
   const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
-   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?rows:rows.filter(r=>r.flowAt!==undefined)).slice(-40).map(({type,flowAt,itemId,text,partial,images,tool,state,command,code,label,ms,role,model,position,total,steps,exports,content,table})=>({type,flowAt,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,label,ms,role,model,position,total,steps,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
+   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?rows.slice(require('./provider-agent').historyStart(rows)):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
   return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
  function strip(){
@@ -327,7 +372,7 @@ function activate(ctx){
   if(!a||!tabs.has(a.key))return
   if(a.key===current){
    a.unread=false
-   tell('session',{key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
+   tell('session',{review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
   }
   strip()
  }
@@ -771,7 +816,7 @@ function activate(ctx){
    }
    if(a.busy)return
    const prev=[...tabs.values()][[...tabs.keys()].indexOf(a.key)-1]
-   a.feed?.terminal.dispose();tabs.delete(a.key);if(a.provider)releasePictures(a.rows);gallery.prune(tabs);tell('removed',{key:a.key})
+   a.feed?.terminal.dispose();tabs.delete(a.key);for(const review of a.reviews?.values()||[])review.finish(false);if(a.provider)releasePictures(a.rows);gallery.prune(tabs);tell('removed',{key:a.key})
    if(current===a.key){select(prev||home);await refresh(selected(),true)}else{strip();save()}
    return
   }
@@ -809,6 +854,20 @@ function activate(ctx){
   if(m.key&&m.key!==current)return
   if(m.kind==='refreshModels')return publishModels(false)
   if(m.kind==='switchService')return switchService(a,m)
+  if(m.kind==='openWorkflowFile'){
+   const row=a.rows.find(r=>r.type==='delivery'&&r.itemId===m.itemId)
+   if(!a.cwd||!row?.files?.includes(m.file)||!v.workspace.isTrusted)return
+   const file=require('./provider-agent').target(require('node:fs').realpathSync(a.cwd),m.file,false)
+   return v.window.showTextDocument(v.Uri.file(file),{preview:true})
+  }
+  if(m.kind==='openDelivery'){
+   const row=a.rows.find(r=>r.type==='delivery'&&r.itemId===m.itemId)
+   if(!row?.content)return
+   const sheet=m.format==='xlsx'&&row.table
+   const content=sheet?row.table.map(line=>line.map(value=>String(value??'').replace(/[\t\r\n]/g,' ')).join('\t')).join('\n'):row.content
+   const doc=await v.workspace.openTextDocument({language:sheet?'plaintext':'markdown',content})
+   return v.window.showTextDocument(doc,{preview:false})
+  }
   if(m.kind==='exportDelivery'){
    const row=a.rows.find(r=>r.type==='delivery'&&r.itemId===m.itemId)
    const ext=m.format
@@ -827,10 +886,23 @@ function activate(ctx){
     bytes=Buffer.from('<!doctype html><html lang="zh"><meta charset="utf-8"><title>Codev</title><style>body{max-width:48rem;margin:3rem auto;padding:1rem;font:16px/1.65 system-ui}pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}@media print{body{margin:0}}</style><pre>'+escaped+'</pre></html>')
    }else bytes=Buffer.from(row.content)
    await v.workspace.fs.writeFile(file,bytes)
+   if(ext==='md'||ext==='html')return v.window.showTextDocument(await v.workspace.openTextDocument(file),{preview:false})
    v.window.showInformationMessage(tr('交付文件已保存','Deliverable saved')+' · '+path.basename(file.fsPath))
    return
   }
   if(m.kind==='workflowInfo')return tell('workflowInfo',{key:a.key,info:workflowInfo(a)})
+  if(m.kind==='inlineChoice'){
+   const pending=a.reviews?.values().next().value
+   if(pending?.card.decision){
+    if(pending.card.id!==m.id)return
+    if(pending.card.custom&&typeof m.answer==='string'&&m.answer.trim())pending.finish({text:m.answer.trim().slice(0,2000)})
+    else if(Number.isInteger(m.index)&&m.index>=0&&m.index<pending.card.options.length)pending.finish({index:m.index})
+    return
+   }
+   if(pending&&pending.card.id===m.id&&['deny','once','full','ask'].includes(m.choice))pending.finish(m.choice)
+   return
+  }
+  if(m.kind==='manageReads'&&a.workflow&&!a.reviews?.size)return teamBusy.manageReads(a.workflow==='@auto'?a.routed:a.workflow,a.cwd,data=>askInline(a,data))
   if(m.kind==='chooseWorkflow')return chooseWorkflow(a)
   if(m.kind==='send'){
    if(a.workflow)return sendWorkflow(a,m)

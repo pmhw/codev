@@ -403,6 +403,7 @@ function installDividerWheel(doc){
  }
  bar._register(CODEV_REGISTRY.registerCommand('codev.reviewOperation',(_,data)=>new Promise(resolve=>{
   if(closing||!data?.id)return resolve(false)
+  if(data.inlineWorkflow)return resolve(run('codev.workflowReview',data.id))
   approvals.push({data,resolve});nextApproval()
  })))
  bar._register(CODEV_REGISTRY.registerCommand('codev.showDialog',(_,data)=>new Promise(resolve=>{

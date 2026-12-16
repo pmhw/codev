@@ -193,3 +193,42 @@ test('Workflow local turns survive refresh and roster excludes disabled roles an
 })
 
 
+function reads(paths){
+ return {tool_calls:paths.map((path,i)=>({id:'read'+i,type:'function',function:{name:'read_project',arguments:JSON.stringify({path})}}))}
+}
+test('Stage 3 of 4 handles a large DeepSeek read batch and hands results to stage 4',async t=>{
+ const names=['Tickets.tsx','Updates.tsx','ReleaseFlowPanel.tsx','Layout.tsx','styles.css','roles.ts','routes.ts','ops.ts']
+ const {base,calls}=await server(t,d=>d.model==='deepseek-flash'&&d.messages.length===2?reads(names):{content:d.model+' done'})
+ const seen=[]
+ const steps=await execute([agent(base,'one'),agent(base,'two'),agent(base,'deepseek-flash',['read_project']),agent(base,'four')],{read_project:{spec:{},run:({path})=>{seen.push(path);return path}}},'check',null,io())
+ assert.deepEqual(seen,names)
+ assert.equal(steps.length,4)
+ assert.deepEqual(calls[3].messages.filter(x=>x.role==='tool').map(x=>x.tool_call_id),names.map((_,i)=>'read'+i))
+ assert.match(calls.at(-1).messages[1].content,/deepseek-flash done/)
+})
+test('Repeated source requests finalize without repeating the read or losing the next node',async t=>{
+ const {base,calls}=await server(t,d=>d.tools?reads(['Tickets.tsx']):{content:'scope verified'})
+ let count=0
+ const steps=await execute([agent(base,'review',['read_project']),agent(base,'final')],{read_project:{spec:{},run:()=>{count++;return 'render evidence'}}},'task',null,io())
+ assert.equal(count,1)
+ assert.equal(steps.length,2)
+ assert.equal(calls.length,5)
+ assert.equal(calls[3].tools,undefined)
+ assert.match(JSON.stringify(calls[3].messages),/render evidence/)
+ assert.match(calls[4].messages[1].content,/scope verified/)
+})
+test('At the round boundary one tool-free request returns the final assessment',async t=>{
+ let n=0
+ const {base,calls}=await server(t,d=>d.tools?reads([String(++n)+'.tsx']):{content:'partial review'})
+ const result=await execute([agent(base,'review',['read_project'])],{read_project:{spec:{},run:()=> 'evidence'}},'task',null,io())
+ assert.equal(n,16)
+ assert.equal(calls.at(-1).tools,undefined)
+ assert.match(result[0].text,/Partial review.*Tool rounds completed[\s\S]*partial review/)
+})
+
+test('API timeout is per request, not accumulated across model and tool turns',async t=>{
+ const {base}=await server(t,d=>d.messages.length===2?request('files'):{content:'complete'})
+ const tools={files:{spec:{description:'project index'},run:async()=>{await new Promise(resolve=>setTimeout(resolve,5100));return 'Updates.tsx'}}}
+ const steps=await execute([{...agent(base,'developer',['files']),timeout:5}],tools,'check',null,io())
+ assert.equal(steps[0].text,'complete')
+})

@@ -14,7 +14,13 @@ async function listModels(){
  }finally{s.dispose()}
 }
 async function runCodex(a,messages,registry,io,probe=false,Client=Server){
- const signal=AbortSignal.any([io.signal,AbortSignal.timeout(300000)])
+ const controller=new AbortController(),signal=AbortSignal.any([io.signal,controller.signal])
+ let timer,started,remaining=(a.timeout||300)*1000,pending=0
+ function resume(){
+  started=Date.now()
+  timer=setTimeout(()=>controller.abort(new DOMException('Timed out','TimeoutError')),Math.max(1,remaining))
+  timer.unref()
+ }
  signal.throwIfAborted()
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'codev-agent-'))
  const names=new Map(a.tools.map(k=>['codev_'+k,k]))
@@ -44,14 +50,18 @@ async function runCodex(a,messages,registry,io,probe=false,Client=Server){
   const key=names.get(p.tool)
   if(!key||p.threadId!==threadId||signal.aborted||++calls>24)return {success:false,errorMessage:'Tool unavailable'}
   try{
-   io.event({type:'tool',name:key,role:a.role})
-   const result=await registry[key].run(p.arguments||{},signal)
+   io.event({type:'tool',name:p.arguments?.path?(key==='edit_project'?'Edit ':'Read ')+String(p.arguments.path).slice(0,300):key,role:a.role})
+   if(!pending++){clearTimeout(timer);remaining-=Date.now()-started}
+   let result
+   try{result=await registry[key].run(p.arguments||{},signal,a)}
+   finally{if(!--pending&&!signal.aborted)resume()}
    return {success:true,contentItems:[{type:'inputText',text:String(result).slice(0,20000)}]}
   }catch(e){return {success:false,errorMessage:String(e.message).slice(0,240)}}
  }
  const server=new Client(notify,tool)
  server.child.once('exit',()=>reject(Error('Codex disconnected')))
  try{
+  resume()
   const init=await server.request('thread/start',{ephemeral:true,model:a.model,allowProviderModelFallback:false,cwd,sandbox:'read-only',approvalPolicy:'never',dynamicTools,
    config:{'features.shell_tool':false,'features.multi_agent':false,'features.apps':false,web_search:'disabled'},
    developerInstructions:messages[0].content+'\nUse only the explicitly provided codev_ tools. Do not run commands, browse, delegate or access local files directly. Return your deliverable as the final answer.'})
@@ -63,8 +73,10 @@ async function runCodex(a,messages,registry,io,probe=false,Client=Server){
   turnId=turn.turn.id
   return await done
  }finally{
+  clearTimeout(timer)
   signal.removeEventListener('abort',onAbort)
   if(signal.aborted&&turnId)await Promise.race([server.request('turn/interrupt',{threadId,turnId}).catch(()=>{}),new Promise(r=>setTimeout(r,1200))])
+  controller.abort()
   server.dispose()
   try{fs.rmdirSync(cwd)}catch{}
  }

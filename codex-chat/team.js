@@ -17,7 +17,7 @@ module.exports=function register(v,ctx){
  const previews=new Map()
  const none={type:'object',properties:{},additionalProperties:false}
  const tool=(label,description,run,parameters=none)=>({label,spec:{description,parameters},run})
- function registry(editor,scope){
+ function registry(editor,scope,reviewSource){
   let fileChoice
   const inScope=uri=>{const root=ws.getWorkspaceFolder(uri);return !!root&&(!scope||(!path.isAbsolute(path.relative(scope,uri.fsPath))&&!path.relative(scope,uri.fsPath).startsWith('..')))}
   const doc=editor?.document,selection=editor?.selection,version=doc?.version
@@ -29,7 +29,7 @@ module.exports=function register(v,ctx){
   return {
    selection:tool(t('读取选区','Selection'),'Read selected code in the source editor.',()=>selected()),
    diagnostics:tool(t('文件诊断','Diagnostics'),'Read diagnostics for the source file.',()=>{check();return JSON.stringify(v.languages.getDiagnostics(doc.uri).slice(0,60).map(d=>({line:d.range.start.line+1,message:d.message})))}),
-   files:tool(t('项目目录 · 源码需确认','Project files · confirm reads'),'List up to 100 workspace filenames.',async()=>{
+   files:tool(t('项目目录 · 按授权读源码','Project files · approved reads'),'List up to 100 workspace filenames.',async()=>{
     if(!ws.isTrusted)throw Error('Workspace trust required')
     return (await ws.findFiles(scope?new v.RelativePattern(scope,'**/*'):'**/*','**/{.git,node_modules,dist,build,.env*,.ssh}/**',100)).map(u=>scope?path.relative(scope,u.fsPath).split(path.sep).join('/'):ws.asRelativePath(u)).join('\n')
    }),
@@ -43,9 +43,12 @@ module.exports=function register(v,ctx){
     if((await ws.fs.stat(uri)).size>1000000)return 'File too large.'
     return (await ws.openTextDocument(uri)).getText()
    }),
-   propose:tool(t('选区改写 · 需确认','Edit selection · approval'),'Propose replacement text for the selected code. The user reviews the diff before applying.',async(args,signal)=>{
+   propose:tool(t('选区与开发角色源码改写','Edit selection / developer source edits'),'Propose replacement text for the selected code. The user reviews the diff before applying.',async(args,signal,agent)=>{
     const original=selected()
     if(original.length>20000||typeof args.replacement!=='string'||args.replacement.length>60000)throw Error('Invalid replacement size')
+    if(reviewSource){
+     if(!await reviewSource({file:doc.fileName,agent,signal,before:original,after:args.replacement}))return 'Declined by user.'
+    }else{
     const uri=v.Uri.from({scheme:'codev-team-diff',path:'/'+crypto.randomUUID()+'/'+path.basename(doc.fileName)})
     const raw=doc.getText()
     previews.set(uri.toString(),raw.slice(0,doc.offsetAt(selection.start))+args.replacement+raw.slice(doc.offsetAt(selection.end)))
@@ -53,6 +56,7 @@ module.exports=function register(v,ctx){
     signal.throwIfAborted()
     const yes=t('应用改动','Apply change')
     if(await dialog.confirm(t('将预览的修改应用到原选区？','Apply this change to the original selection?'),{detail:doc.fileName},yes)!==yes)return 'Declined by user.'
+    }
     signal.throwIfAborted();check()
     const change=new v.WorkspaceEdit();change.replace(doc.uri,selection,args.replacement)
     return await ws.applyEdit(change)?'Applied to editor, not saved.':'Edit rejected.'
@@ -294,6 +298,27 @@ module.exports=function register(v,ctx){
  ctx.subscriptions.push(ws.registerTextDocumentContentProvider('codev-team-diff',{provideTextDocumentContent:u=>previews.get(u.toString())}),ws.onDidCloseTextDocument(d=>previews.delete(d.uri.toString())),w.onDidChangeActiveTextEditor(capture),w.onDidChangeTextEditorSelection(e=>{if(e.textEditor===w.activeTextEditor)capture(e.textEditor)}),v.commands.registerCommand('codev.team',async()=>{const exists=!!panel;open();if(!exists)await v.commands.executeCommand('workbench.action.moveEditorToNewWindow')}),w.registerWebviewPanelSerializer('codev.team',{deserializeWebviewPanel:async p=>open(p)}),{dispose(){controller?.abort();panel?.dispose()}})
  let chatRuns=0
  const busy=()=>!!chatRuns||locked||dirty||draft
+ const project=require('./project-index')
+ function reviewer(cwd,roles,ask){
+  const grant=project.access(ctx.workspaceState,cwd,roles)
+  const models=roles.map(a=>a.model+' · '+(a.source==='codex'?'Codex':new URL(a.base).host))
+  return async({file,agent,signal,before,after,manage=false})=>{
+   signal?.throwIfAborted()
+   if(!ws.isTrusted||!ws.getWorkspaceFolder(v.Uri.file(cwd)))return false
+   const mode=grant.mode()
+   if(!manage&&(mode==='full'||(mode==='read'&&before===undefined)))return true
+   const choice=await ask({cwd,models:[...new Set(models)],mode,manage,file,role:agent?.role,before,after},signal)
+   if(signal?.aborted||!ws.isTrusted)return false
+   if(choice==='full'||choice==='ask')await grant.set(choice==='full'?'full':false)
+   return choice==='full'||choice==='once'
+  }
+ }
+ busy.manageReads=async(id,cwd,ask)=>{
+  const template=ctx.globalState.get(templateKey,[]).find(x=>x.id===id)
+  if(!template||!cwd||!ws.isTrusted||!ws.getWorkspaceFolder(v.Uri.file(cwd)))throw Error(t('请先选择工作流并打开受信任项目','Select a workflow and open a trusted project'))
+  const roles=template.agents.filter(a=>a.enabled)
+  return reviewer(cwd,roles,ask)({manage:true})
+ }
  busy.workflows=()=>ctx.globalState.get(templateKey,[]).map(template=>({
   ...require('./workflow-chat').describe(template),category:validCategory(template.category)||delivery.detect(template.name)[0]
  }))
@@ -307,41 +332,62 @@ module.exports=function register(v,ctx){
   const needsProject=template.agents.some(a=>a.enabled&&a.tools?.length)
   if(needsProject&&(!workspaceRoot||workspaceRoot.uri.scheme!=='file'))throw Error(t('对话目录不在当前工作区，请打开对应项目后再运行。','Open the linked chat folder before running.'))
   const scope=request.cwd?path.resolve(request.cwd):''
-  const tools=workspaceRoot?registry(validEditor,scope):{}
-  if(!validEditor){delete tools.selection;delete tools.diagnostics;delete tools.propose}
+  const tools=workspaceRoot?registry(validEditor,scope,data=>reviewFile(data)):{}
+  if(validEditor&&tools.selection){
+   const read=tools.selection.run
+   tools.selection.run=async(args,signal,agent)=>{
+    const stale='Selection unavailable or changed. Use read_project if granted.'
+    if(validEditor.document.isClosed||validEditor.selection.isEmpty)return stale
+    if(!await reviewFile({file:validEditor.document.fileName,signal,agent}))return 'Declined by user.'
+    signal.throwIfAborted()
+    if(!ws.isTrusted)throw Error(t("工作区未受信任","Workspace trust required"))
+    try{return read()}catch{return stale}
+   }
+  }
+  if(tools.files)Object.assign(tools.files,project.fileIndex(v,scope))
+  if(!validEditor){delete tools.selection;delete tools.propose}
+  if(tools.diagnostics)Object.assign(tools.diagnostics,require('./workflow-chat').diagnosticTool({
+   v,root:scope,editor:validEditor,changed:()=>[...policy.changed.keys()],approve:data=>reviewFile(data),event:request.event
+  }))
   require('./team-file').bindFile(tools,request.shared,scope,ws)
   const agents=engine.normalize(template.agents,tools)
   const enabled=agents.filter(agent=>agent.enabled)
   if(!enabled.length||enabled.some(agent=>!agent.model||!agent.role||!agent.task||agent.source==='api'&&!agent.base))throw Error(t('请先完善工作流的角色与模型。','Complete workflow roles and models first.'))
-  require('./workflow-chat').projectTools({tools,agents,root:scope,ws,event:request.event,approve:async()=>{
-   const allow=t('本次允许读取','Allow for this task')
-   return await dialog.confirm(t('允许工作流读取项目源码？','Allow workflow source access?'),{
-    signal:request.signal,detail:scope,
-    summary:t('本次最多读取 10 个源码文件。内容及后续结果可能发送给以下模型。','Up to 10 source files and derived results may be shared with these models.'),
-    rows:enabled.map(a=>({title:a.role,model:a.model,tools:a.source==='codex'?'Codex':new URL(a.base).host}))
-   },allow)===allow
-  }})
+  const authorize=needsProject?reviewer(scope,enabled,request.ask):null
+  const reviewFile=async data=>{
+   const ok=await authorize(data)
+   if(!ok)policy.denied.add(data.agent.id)
+   return ok
+  }
+  const edit=require('./workflow-edit')(v,scope,t,reviewFile,(...args)=>policy.saved(...args))
+  require('./workflow-chat').projectTools({tools,agents,root:scope,ws,edit,event:request.event,perRead:true,
+   approve:(file,agent,signal)=>reviewFile({file,agent,signal})})
+  for(const agent of enabled){
+   const original=template.agents.find(x=>x.id===agent.id)
+   if(agent.tools.includes('read_project')&&original?.tools?.includes('propose')&&/开发|前端|后端|编程|修复|程序员|developer|software engineer|frontend|backend|programmer/i.test(agent.role))agent.tools.push('edit_project')
+  }
   if(request.shared&&!enabled.some(agent=>agent.tools.includes('file')))throw Error(t('当前流程未启用「指定文件」。请移除附件或在角色工具中启用。','Enable Pick file for a role or remove the attachment.'))
   if(enabled.some(agent=>agent.tools.length)&&!ws.isTrusted)throw Error(t('工作区未受信任','Workspace trust required'))
-  const review=async agent=>{
-   const doContinue=t('通过','Approve'),revise=t('要求返工','Request revision')
-   if(await dialog.confirm(agent.role,{signal:request.signal,detail:t('确认继续，或取消后填写返工要求。','Continue, or cancel to enter revision feedback.')},doContinue)===doContinue)return {}
-   if(request.signal.aborted)return
-   const feedback=await dialog.input(revise,{required:true,maxLength:2000,signal:request.signal})
-   return feedback?.trim()?{feedback:feedback.trim()}:undefined
-  }
+  const loop=require('./workflow-loop')
+  const audience=loop.identity(scope,enabled)
+  const memory=enabled.some(a=>a.contextMode!=='none')?await loop.recall(goal,request.prior,audience,request,t):undefined
+  const policy=require('./workflow-policy').create(goal,{...request,memory},enabled,tools,scope,t)
+  policy.verify=files=>require('./workflow-verify').verify(scope,files,request,ws,t)
+  const review=policy.review
   chatRuns++
   try{
    request.signal.throwIfAborted()
-   request.begin()
-   const steps=await engine.execute(agents,tools,goal,undefined,{project:path.basename(scope),zh,signal:request.signal,key:getKey,review,event:request.event})
+   request.signal.throwIfAborted()
+   request.begin(policy.title,audience,memory,policy.mode)
+   if(policy.missing)return {steps:[],blocked:policy.missing}
+   const steps=await engine.execute(agents,tools,goal,memory,{project:path.basename(scope),zh,signal:request.signal,key:getKey,review,policy,event:request.event})
    const recent=[{goal,steps,at:Date.now()},...ctx.workspaceState.get(historyKey,[])].slice(0,5)
    while(recent.length>1&&JSON.stringify(recent).length>350000)recent.pop()
    await ctx.workspaceState.update(historyKey,recent)
    const final=steps.at(-1)
    const format=request.formats?.includes('xlsx')?'xlsx':null
    let table
-   if(format&&final){
+   if(format&&final&&!policy.blocked){
     const role=agents.find(agent=>agent.id===final.id)
     if(role){
      try{
@@ -354,7 +400,16 @@ module.exports=function register(v,ctx){
      }catch(error){request.signal.throwIfAborted()}
     }
    }
-   return {steps,table}
+   const files=[],errors=[]
+   for(const file of policy.changed.keys()){
+    const name=path.relative(scope,file)
+    files.push(name)
+    try{
+     const diagnostics=v.languages.getDiagnostics(v.Uri.file(file)).filter(d=>d.severity===v.DiagnosticSeverity.Error)
+     if(diagnostics.length)errors.push(name+' × '+diagnostics.length)
+    }catch{request.event({type:'tool',name:t('无法获取文件诊断 · ','Diagnostics unavailable · ')+name})}
+   }
+   return {steps,table,files,errors,cycles:policy.cycles,develop:policy.develop,verification:policy.verification?.message,blocked:policy.blocked}
   }finally{chatRuns--}
  }
 

@@ -1,12 +1,24 @@
 const api=acquireVsCodeApi(),$=id=>document.getElementById(id),log=$('log'),draft=$('draft'),zh=document.documentElement.lang==='zh'
 const t=(a,b)=>zh?a:b,post=(kind,data={})=>api.postMessage({kind,key:tabKey,...data})
+function glyph(key){
+ const mark=element('i','actionGlyph')
+ icon(mark,key)
+ return mark
+}
 const icons={
+docFile:'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M8 13h8M8 17h5',
+diffFile:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM12 4v16M6 12h3m6 0h3m-1.5-1.5v3',
+tableFile:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 9h18M3 14.5h18M10 9v11',
+saveFile:'M6 3h10l5 5v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM8 3v6h8V3M8 21v-7h8v7',
+runOnce:'M8 5.8Q8 4 9.6 5l9.6 6q1.6 1 0 2l-9.6 6Q8 20 8 18.2Z',
+skipOnce:'M5 6.5q0-1.5 1.4-.6l8.2 5.3q1.2.8 0 1.6l-8.2 5.3q-1.4.9-1.4-.6ZM19 5.5v13',
+chooseItem:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8.5 12l2.4 2.4 4.9-5',
 flow:'M12 3 2 8l10 5 10-5-10-5ZM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
 plug:'M8 3v6m8-6v6M4 9h16M6 9v3a6 6 0 0 0 12 0V9m-6 9v4',
 pin:'M14 3l7 7-3 1-4 4-1 4-8-8 4-1 4-4zM9 15l-6 6',
-mark:'M9 5 2 12l7 7M15 5l7 7-7 7M14 3l-4 18',external:'M6 18 18 6M7 6h11v11',tick:'m5 12 5 5L20 7',
+mark:'M9 5 2 12l7 7M15 5l7 7-7 7M14 3l-4 18',external:'M10 3h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 9H3v9a2 2 0 0 0 2 2h10v-2',tick:'m5 12 5 5L20 7',
 gear:'M9.3 4.9 10.2 2h3.6l.9 2.9 2.1 1.2 2.9-.6 1.8 3.1-2 2.3v2.2l2 2.3-1.8 3.1-2.9-.6-2.1 1.2-.9 2.9h-3.6l-.9-2.9-2.1-1.2-2.9.6-1.8-3.1 2-2.3v-2.2l-2-2.3 1.8-3.1 2.9.6zM15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0',
-bubble:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',x:'M6 6l12 12M6 18 18 6',plus:'M12 3v18M3 12h18',history:'M3.3 9a9 9 0 1 1 .2 7M3 4v5h5M12 7v5l4 2',dots:'M4 12h1m6 0h1m6 0h1',panel:'M3 4h18v16H3ZM15 4v16',chev:'m6 9 6 6 6-6',agent:'M12 12c-3-5-5-7-8-5s-3 8 0 10 6 0 8-5 5-7 8-5 3 8 0 10-6 0-8-5Z',clip:'M8 13 16 5a4 4 0 0 1 6 6L11 22a6 6 0 0 1-8-8L15 2M7 14a2.5 2.5 0 0 0 4 3l7-7',send:'M12 20V4m-7 7 7-7 7 7',stop:'M8 5h8q3 0 3 3v8q0 3-3 3H8q-3 0-3-3V8q0-3 3-3Z',down:'M12 4v16m-7-7 7 7 7-7',sync:'M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-3m0 5v-5h5',folder:'M3 5h7l2 3h9v11H3z',at:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0m0-4v6c0 4 5 2 5-2a9 9 0 1 0-4 7',copy:'M8 8h12v13H8zM4 16H3V3h12v1',back:'M10 6 4 12l6 6M5 12h10a5 5 0 0 1 0 10',fork:'M12 21v-8l7-7m-7 7L5 6m0 5V5h6m2 0h6v6'}
+bubble:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',x:'M6 6l12 12M6 18 18 6',plus:'M12 3v18M3 12h18',history:'M3.3 9a9 9 0 1 1 .2 7M3 4v5h5M12 7v5l4 2',dots:'M4 12h1m6 0h1m6 0h1',panel:'M3 4h18v16H3ZM15 4v16',chev:'m6 9 6 6 6-6',agent:'M12 12c-3-5-5-7-8-5s-3 8 0 10 6 0 8-5 5-7 8-5 3 8 0 10-6 0-8-5Z',clip:'M8 13 16 5a4 4 0 0 1 6 6L11 22a6 6 0 0 1-8-8L15 2M7 14a2.5 2.5 0 0 0 4 3l7-7',send:'M20.6 3.4Q21.4 4.2 21 5.6L16.1 20q-.6 1.7-1.9.5L10 14l-6.5-4.2Q2.3 8.5 4 7.9l14.4-4.9q1.4-.4 2.2.4ZM10 14l6-6',stop:'M8 5h8q3 0 3 3v8q0 3-3 3H8q-3 0-3-3V8q0-3 3-3Z',down:'M12 4v16m-7-7 7 7 7-7',sync:'M4 10a8 8 0 0 1 14-4l2 3m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-3m0 5v-5h5',folder:'M3 5h7l2 3h9v11H3z',at:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0m0-4v6c0 4 5 2 5-2a9 9 0 1 0-4 7',copy:'M8 8h12v13H8zM4 16H3V3h12v1',back:'M10 6 4 12l6 6M5 12h10a5 5 0 0 1 0 10',fork:'M12 21v-8l7-7m-7 7L5 6m0 5V5h6m2 0h6v6'}
 const labels={chooseWorkflow:t("协作工作流","Team workflow"),teamApi:t('配置第三方 API','Configure third-party API'),team:t('多智能体协作','Agent team'),desktop:t('在 Codex 桌面端打开','Open in Codex desktop'),settings:t('对话设置','Chat settings'),new:t('新建对话','New chat')+' (Ctrl+Shift+L)',history:t('对话历史','History'),more:t('更多操作','More'),close:t('关闭侧栏','Close sidebar'),folder:t('打开对话目录','Open chat folder'),sync:t('跟随 Codex 桌面窗口','Follow Codex desktop'),review:t('查看源代码管理','Source control'),attach:t('添加文件或图片','Attach files or images'),context:t('添加编辑器选区','Add editor selection'),send:t('发送','Send'),stop:t('停止','Stop'),copy:t('复制','Copy'),back:t('引用到输入框','Reuse message'),down:t('跳至最新消息','Scroll to bottom')}
 function icon(el,key){el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[key]+'"/></svg>'}
 function title(el,key){el.title=labels[key];el.setAttribute('aria-label',labels[key])}
@@ -19,6 +31,30 @@ draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Ctr
 let session,submitting=false,working=false,external=false,models=[],selection='',liveId,liveNode,notice,stick=true
 let tabKey,service='',workflow=''
 const state=api.getState()||{},drafts=state.drafts||{},prefs=state.prefs||{},positions={}
+const enableEdits=element('button','enableEdits',t('切换到 Agent 修改项目','Switch to Agent to edit'))
+enableEdits.hidden=true
+enableEdits.onclick=()=>{
+ if(!service||workflow||working||submitting)return
+ $('mode').value='agent';syncPicker();remember();draft.focus()
+}
+$('draft').before(enableEdits)
+const intent=element('select','flowIntent')
+intent.hidden=true
+intent.title=t('任务模式 · 自主开发会自动采用模型推荐方案，文件授权仍单独控制','Task mode · Autonomous accepts recommended decisions. File permissions stay separate.')
+intent.setAttribute('aria-label',t('任务模式','Task mode'))
+for(const [value,label] of [['auto',t('自动判断','Auto')],['analysis',t('只分析','Analyze')],['plan',t('出方案','Plan')],['develop',t('开发实施','Implement')],['autoDev',t('自主开发','Autonomous')]]){
+ const option=element('option','',label)
+ option.value=value;intent.append(option)
+}
+intent.onchange=()=>remember()
+$('review').before(intent)
+const readsButton=element('button','')
+readsButton.dataset.do='manageReads'
+const readsIcon=element('i','')
+icon(readsIcon,'folder')
+readsButton.append(readsIcon,element('span','',t('工作流读写权限…','Workflow permissions…')))
+$('menu').append(readsButton)
+readsButton.hidden=true
 const palettes={violet:t('石墨紫','Graphite violet'),jade:t('松石绿','Jade'),apricot:t('暖砂橙','Apricot'),classic:t('经典深蓝','Classic blue')}
 function setPalette(value){
  const key=Object.hasOwn(palettes,value)?value:'violet'
@@ -41,7 +77,7 @@ for(const [key,label] of Object.entries(palettes)){
 }
 setPalette('violet')
 function remember(){
- if(tabKey)prefs[tabKey]={model:selection,mode:$('mode').value,effort:strength}
+ if(tabKey)prefs[tabKey]={intent:intent.value,model:selection,mode:$('mode').value,effort:strength}
  api.setState({drafts,prefs})
 }
 function element(type,cls,text){const e=document.createElement(type);e.className=cls;if(text)e.textContent=text;return e}
@@ -282,18 +318,60 @@ setInterval(()=>{
   if(prefix.textContent!==label)prefix.textContent=label
  }
 },500)
-function steps(group,recent){
+function activityText(group,live){
+ const step=group.findLast(x=>x.state==='inProgress')||group.at(-1)
+ const running=step.state==='inProgress'
+ const compact=value=>String(value||'').replace(/\s+/g,' ').trim()
+ const name=compact(step.label),query=compact(step.lookup)
+ const failed=['failed','interrupted','declined'].includes(step.state)||step.code!=null&&step.code!==0
+ if(!live&&!running){
+  const finished=group.filter(x=>x.state==='completed'&&!x.code)
+  const edits=finished.filter(x=>x.tool==='fileChange'&&x.label)
+  const reads=finished.filter(x=>x.tool==='read'&&x.label)
+  const searches=finished.filter(x=>x.tool==='search'&&x.label)
+  const names=rows=>[...new Set(rows.map(x=>compact(x.label)))].slice(-2).join(t('、',', '))
+  if(edits.length)return t('已保存对 '+names(edits)+' 的修改','Saved changes to '+names(edits))
+  if(reads.length)return t('已查看 '+names(reads),'Reviewed '+names(reads))
+  if(searches.length)return t('已搜索「'+names(searches)+'」','Searched for '+names(searches))
+ }
+ const action=(now,done)=>running?now:done
+ let phrase
+ switch(step.tool){
+  case 'search':phrase=t(action('正在搜索','已搜索')+'「'+name+'」',action('Searching for ','Searched for ')+name);break
+  case 'read':phrase=t(action('正在读取 ',live?'正在分析 ':'已读取 ')+name+(query?' 中的「'+query+'」':''),action('Reading ',live?'Analyzing ':'Read ')+name+(query?' · '+query:''));break
+  case 'fileChange':phrase=t(action('正在修改 ','已保存 ')+name,action('Editing ','Saved ')+name);break
+  case 'listFiles':phrase=t(action('正在查看 ','已查看 ')+name+' 的目录结构',action('Exploring ','Explored ')+name);break
+  case 'commandExecution':{
+   const cmd=compact(step.command)
+   const what=/^(?:npm|pnpm|yarn) (?:run )?(?:typecheck|type-check)\b|^(?:npx )?tsc\b/i.test(cmd)?t('检查类型','type check'):/^(?:npm|pnpm|yarn) (?:run )?build\b/i.test(cmd)?t('构建项目','project build'):/^(?:npm|pnpm|yarn) (?:run )?test\b/i.test(cmd)?t('运行测试','tests'):''
+   phrase=what?t(action('正在','已执行 · ')+what,action('Running ','Ran ')+what):t(action('正在运行 ','已运行 '),action('Running ','Ran '))+cmd
+   break
+  }
+  default:phrase=toolName(step)
+ }
+ return failed?toolName(step)+t(' · 失败',' · Failed'):phrase
+}
+function steps(group,recent,live){
  const first=group[0],key=tabKey+'-'+first.itemId
  const d=element('details','steps'),s=element('summary',''),active=group.some(x=>x.state==='inProgress'),errors=group.filter(x=>['failed','declined','interrupted'].includes(x.state)||x.code!=null&&x.code!==0)
- const auto=active||recent&&group.some(x=>x.tool==='commandExecution'||x.tool==='imageView')
+ const auto=(active&&!service)||recent&&group.some(x=>x.tool==='commandExecution'||x.tool==='imageView')
  d.open=expanded.has(key)||auto&&!folded.has(key)
  s.onclick=e=>{
   e.preventDefault();d.open=!d.open
   if(d.open){expanded.add(key);folded.delete(key)}else{expanded.delete(key);folded.add(key)}
  }
+ const describe=service&&!workflow
+ if(describe){
+  const text=activityText(group,live)
+  const activity=element('span','activityText'+(live?' shimmer':''),text)
+  activity.title=text
+  activity.setAttribute('aria-live','polite')
+  s.classList.add('activitySummary')
+  s.append(activity)
+ }
  const label=active?t('正在处理','Working'):t('已执行','Completed')
- s.append(element('span',active?'shimmer':'',label+' '+group.length+t(' 个步骤',' steps')))
- if(errors.length)s.append(element('small','',errors.length+t(' 项未完成',' incomplete')))
+ s.append(element('span',active&&!describe?'shimmer':'stepTotal',(describe?'':label+' ')+group.length+t(' 个步骤',' steps')))
+ if(errors.length)s.append(element('small','',errors.length+(service&&!workflow?t(' 次工具调用失败',' failed calls'):t(' 项未完成',' incomplete'))))
  d.append(s)
  for(const step of group){
   if(step.tool==='commandExecution'){d.append(commandLine(step));continue}
@@ -301,6 +379,7 @@ function steps(group,recent){
   line.append(element('span',run?'pending':bad?'bad':'ok',run?'⋯':bad?'!':'✓'),element('span',run?'shimmer':'',toolName(step)))
   if(step.ms!=null)line.append(element('small','',(step.ms/1000).toFixed(1)+'s'))
   d.append(line)
+  if(bad&&step.failure)d.append(element('div','toolFailure',step.failure))
   if(step.tool==='imageView'&&step.images?.length){
    const preview=element('div','viewPreview')
    for(const image of step.images){
@@ -312,6 +391,12 @@ function steps(group,recent){
   }
  }
  return d
+}
+function concise(text){
+ const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!/^(?:#|>|\||```|---|【阶段性|\[Partial review)/.test(x))
+ const line=lines.find(x=>x.length>12)||lines[0]||text
+ const plain=line.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_`#]/g,'').replace(/^[-+>]\s*/,'').trim()
+ return plain.slice(0,125)+(plain.length>125?'…':'')
 }
 function row(r){
  const e=element('div',r.type)
@@ -341,10 +426,35 @@ function row(r){
   }
  }else if(r.type==='delivery'){
   e.classList.add('teamOutput')
-  e.append(element('strong','',t('交付结果','Deliverables')),element('p','',r.text))
+  e.append(element('strong','',r.blocked?t('工作流未完成','Workflow incomplete'):t('交付结果','Deliverables')),element('p','',r.text))
   const actions=element('div','deliveryActions')
+  for(const file of r.files||[]){
+   const button=element('button','openDelivery fileLink',file)
+   button.prepend(glyph('docFile'))
+   button.title=file
+   button.onclick=()=>post('openWorkflowFile',{itemId:r.itemId,file})
+   actions.append(button)
+  }
+  if(r.files?.length){
+   const review=element('button','openDelivery',t('审查更改','Review changes'))
+   review.prepend(glyph('diffFile'))
+   review.onclick=()=>post('review')
+   actions.append(review)
+  }
+  if(r.blocked){e.append(actions);return e}
+  const open=element('button','openDelivery',t('在 Codev 打开','Open in Codev'))
+  open.prepend(glyph('docFile'))
+  open.onclick=()=>post('openDelivery',{itemId:r.itemId})
+  actions.append(open)
+  if(r.exports?.includes('xlsx')){
+   const sheet=element('button','openDelivery',t('查看表格','View table'))
+   sheet.prepend(glyph('tableFile'))
+   sheet.onclick=()=>post('openDelivery',{itemId:r.itemId,format:'xlsx'})
+   actions.append(sheet)
+  }
   for(const format of r.exports||[]){
    const button=element('button','',format==='html'?t('打印版 HTML','Print-ready HTML'):format.toUpperCase())
+   button.prepend(glyph('saveFile'))
    button.onclick=()=>post('exportDelivery',{itemId:r.itemId,format})
    actions.append(button)
   }
@@ -352,18 +462,38 @@ function row(r){
  }else if(r.type==='teamOutput'){
   const meta=element('div','teamOutputMeta'),name=element('strong','',r.role)
   e.dataset.state=r.state
-  const labels={complete:t('完成','Done'),failed:t('失败','Failed'),stopped:t('已停止','Stopped'),review:t('待审核','Review'),revision:t('返工','Revising')}
+  const labels={incomplete:t('未通过','Not passed'),checking:t('核对中','Checking'),blocked:t('未实施','Not implemented'),complete:t('完成','Done'),failed:t('失败','Failed'),stopped:t('已停止','Stopped'),review:t('待审核','Review'),revision:t('返工','Revising')}
   if(r.total)meta.append(element('b','ordinal',r.position+'/'+r.total))
   meta.append(name,element('span','',labels[r.state]||t('执行中','Running')))
   if(r.model)meta.append(element('small','',r.model))
   e.append(meta)
   if(r.steps?.length){
    const details=element('details','teamOutputSteps')
-   details.append(element('summary','',t('执行记录','Activity')+' · '+r.steps.length))
-   for(const step of r.steps)details.append(element('div','',step))
+   const summary=element('summary','')
+   summary.append(element('span','stepCount',t('执行记录','Activity')+' · '+r.steps.length))
+   const latest=element('span','stepLatest',r.steps.at(-1))
+   latest.title=latest.textContent
+   latest.setAttribute('aria-live','polite')
+   summary.append(latest);details.append(summary)
+   const history=element('div','stepHistory')
+   for(const step of [...r.steps].reverse())history.append(element('div','',step))
+   details.append(history)
    e.append(details)
   }
-  if(r.text){const body=element('div','prose');markdown(body,r.text);e.append(body);if(r.state!=='running')meta.append(copyButton(r.text))}
+  const saves=(r.steps||[]).filter(s=>/^✓ (已保存 |Saved )/.test(s))
+  for(const line of new Set(saves))e.append(element('div','savedLine',line))
+  if(r.text){
+   const body=element('div','prose')
+   markdown(body,r.text)
+   if(r.state!=='running'&&(r.text.length>160||r.text.split('\n').length>4)){
+    if(/^(【阶段性|\[Partial review)/.test(r.text))e.append(element('div','partialLine',r.text.split('\n')[0]))
+    e.append(element('p','brief',concise(r.text)))
+    const full=element('details','fullOutput')
+    full.append(element('summary','',t('完整输出','Full output')),body)
+    e.append(full)
+   }else e.append(body)
+   if(r.state!=='running')meta.append(copyButton(r.text))
+  }
  }else if(r.type==='linkedTurn'){
   if(workflow)e.classList.add('transfer')
   e.append(element('span','',r.text))
@@ -388,7 +518,8 @@ function renderRows(rows,switched=false){
  const lastUser=parts.findLastIndex(group=>group[0].type==='user')
  let index=0
  for(const group of parts){
-  const data=JSON.stringify(group),old=log.children[index++]
+  const live=!!service&&!workflow&&working&&index===parts.length-1&&group[0].type==='tool'
+  const data=JSON.stringify(group)+(live?'live':''),old=log.children[index++]
   if(old?.snapshot===data)continue
   const step=group[0]
   if(step.itemId&&step.type==='teamOutput'&&step.state==='running'&&old?.dataset.step===step.itemId&&old.dataset.state==='running'&&old.dataset.count===String(step.steps?.length||0)){
@@ -396,8 +527,20 @@ function renderRows(rows,switched=false){
    if(!body){body=element('div','prose');old.append(body)}
    markdown(body,step.text);old.snapshot=data;continue
   }
-  const fresh=group[0].type==='tool'?steps(group,index-1>lastUser):row(group[0])
-  if(old?.dataset.step===group[0].itemId&&group[0].type==='teamOutput'&&old?.querySelector('details[open]'))fresh.querySelector('details')?.setAttribute('open','')
+  const fresh=group[0].type==='tool'?steps(group,index-1>lastUser,live):row(group[0])
+  if(live)fresh.querySelector('.activityText').style.animationDelay=-(performance.now()%2000)+'ms'
+  if(old?.dataset.step===step.itemId&&step.type==='teamOutput'&&old){
+   for(const cls of ['teamOutputSteps','fullOutput'])if(old.querySelector('.'+cls+'[open]'))fresh.querySelector('.'+cls)?.setAttribute('open','')
+   if(step.state==='running'&&old.dataset.state==='running'){
+    const previous=old.querySelector('.stepHistory')
+    const offset=previous?.scrollTop||0,height=previous?.scrollHeight||0
+    old.replaceChildren(...fresh.childNodes)
+    const history=old.querySelector('.stepHistory')
+    if(history&&offset>0)history.scrollTop=offset+history.scrollHeight-height
+    old.snapshot=data;old.dataset.count=String(step.steps?.length||0)
+    continue
+   }
+  }
   if(group[0].type==='teamOutput'){fresh.dataset.step=step.itemId;fresh.dataset.count=String(step.steps?.length||0)}
   fresh.snapshot=data
   if(old){old.querySelectorAll('img').forEach(img=>observer.unobserve(img));old.replaceWith(fresh)}else log.append(fresh)
@@ -467,6 +610,7 @@ function update(){
  icon($('send'),working?'stop':'send');title($('send'),working?'stop':'send')
  document.querySelector('.tools [data-do=attach]').disabled=!!workflow&&(working||submitting)
  $('pickWorkflow').disabled=working||submitting
+ enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!draft.value.trim()
  $('pickMode').disabled=$('pickModel').disabled=$('mode').disabled=$('model').disabled=working||submitting
  if(working||submitting)closePicker()
  $('send').classList.toggle('working',working)
@@ -503,9 +647,10 @@ function updateFlowTip(info){
 for(const ev of ['mouseenter','focus'])flowButton.addEventListener(ev,()=>{if(workflow)post('workflowInfo')})
 function workflowProgress(rows){
  const start=rows.findLastIndex(row=>row.type==='user')
- const nodes=rows.slice(start+1).filter(row=>row.type==='teamOutput'&&row.itemId)
+ const runs=rows.slice(start+1).filter(row=>row.type==='teamOutput'&&row.itemId)
+ const nodes=[...new Map(runs.map(row=>[row.position||row.itemId,row])).values()]
  if(!nodes.length)return
- const title=$('title'),last=nodes.at(-1)
+ const title=$('title'),last=runs.at(-1)
  title.replaceChildren()
  const name=element('span','runName',title.title)
  const track=element('div','runTrack')
@@ -570,12 +715,99 @@ function drawTabs(m){
  }
 }
 $('tabs').onwheel=e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();$('tabs').scrollLeft+=e.deltaY}}
+const permissionCard=element('section','permissionCard')
+permissionCard.hidden=true
+permissionCard.setAttribute('aria-label',t('工作流读写权限','Workflow permissions'))
+document.querySelector('footer').before(permissionCard)
+const decisionDrafts=new Map()
+function decisionCard(box,request){
+ const heading=element('strong','decisionTitle',request.role+' · '+(request.command?t('命令授权','Command approval'):t('需要你决定','Your decision')))
+ heading.setAttribute('role','status')
+ const body=element('div','decisionBody',request.question)
+ if(request.command)body.classList.add('verifyCommand')
+ const reply=data=>{
+  if(box.dataset.id!==request.id||box.dataset.sent===request.id)return
+  box.dataset.sent=request.id
+  decisionDrafts.delete(request.id)
+  for(const button of box.querySelectorAll('button'))button.disabled=true
+  post('inlineChoice',{id:request.id,...data})
+ }
+ box.append(heading,body)
+ request.options.forEach((label,index)=>{
+  const button=element('button','decisionOption')
+  button.append(element('span','',label))
+  if(request.history)button.classList.add('priorGoal')
+  if(!index&&!request.command&&!request.history)button.append(element('small','suggested',t('推荐','Suggested')))
+  else button.append(glyph(request.command?(index?'skipOnce':'runOnce'):'chooseItem'))
+  button.onclick=()=>reply({index})
+  box.append(button)
+ })
+ if(!request.custom)return
+ const row=element('div','decisionInput'),field=element('textarea',''),submit=element('button','')
+ icon(submit,'send')
+ field.maxLength=2000;field.rows=1;field.placeholder=t('或填写你的要求…','Or give instructions…')
+ field.value=decisionDrafts.get(request.id)||''
+ submit.title=t('按此要求继续','Continue with instructions')
+ submit.setAttribute('aria-label',submit.title)
+ submit.disabled=!field.value.trim()
+ field.oninput=()=>{decisionDrafts.set(request.id,field.value);submit.disabled=!field.value.trim()}
+ field.onkeydown=e=>{
+  e.stopPropagation()
+  if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();submit.click()}
+ }
+ submit.onclick=()=>reply({answer:field.value.trim()})
+ row.append(field,submit);box.append(row)
+}
+function renderPermission(request){
+ const box=permissionCard
+ if(!request){box.hidden=true;box.replaceChildren();delete box.dataset.id;return}
+ if(box.dataset.id===request.id)return
+ box.dataset.id=request.id;box.hidden=false;box.replaceChildren()
+ box.setAttribute('aria-label',request.decision?t('协作决策','Workflow decision'):t('工作流读写权限','Workflow permissions'))
+ if(request.decision)return decisionCard(box,request)
+ const write=request.before!==undefined
+ const title=request.manage?t('工作流读写权限','Workflow permissions'):write?t('允许修改并保存？','Allow edit and save?'):t('允许读取源码？','Allow source read?')
+ const heading=element('strong','',[request.role,title].filter(Boolean).join(' · '))
+ heading.setAttribute('role','status')
+ const content=element('div','permissionBody')
+ content.append(element('div','permissionPath',request.file||request.cwd))
+ if(write){
+  for(const [kind,text] of [['before',request.before],['after',request.after]]){
+   content.append(element('pre',kind,(kind==='before'?'− ':'+ ')+text))
+  }
+ }
+ content.append(element('div','permissionScope',request.models.join(' · ')))
+ content.append(element('div','permissionScope',t('始终允许仅限当前项目与上述模型，包括后续自动读取和保存修改。','Always allow covers future reads and saves for this project and these models.')))
+ const bar=element('div','permissionBar')
+ const add=(label,choice,primary=false)=>{
+  const button=element('button',primary?'primary':'',label)
+  button.onclick=()=>{
+   if(box.dataset.id!==request.id)return
+   for(const b of bar.children)b.disabled=true
+   post('inlineChoice',{id:request.id,choice})
+  }
+  bar.append(button)
+ }
+ if(request.manage){
+  content.prepend(element('div','permissionMode',({full:t('当前 · 始终允许读写','Always allowed'),read:t('当前 · 仅读取自动允许','Automatic reads only'),ask:t('当前 · 逐次确认','Ask every time')})[request.mode]))
+  add(t('取消','Cancel'),'deny')
+  add(t('逐次确认','Ask each time'),'ask',request.mode!=='ask')
+  add(t('始终允许读写','Always allow'),'full',request.mode==='ask')
+ }else{
+  add(t('拒绝','Deny'),'deny')
+  add(t('仅这一次','Once'),'once')
+  add(t('始终允许读写','Always allow'),'full',true)
+ }
+ box.append(heading,content,bar)
+}
 function show(m){
+ renderPermission(m.review)
  const changedTab=tabKey!==m.key
  const switched=changedTab||session!==m.id||workflow!==(m.workflow||'')
  if(switched){
   if(tabKey)positions[tabKey]=stick?null:log.scrollTop
   session=m.id;tabKey=m.key;service=m.provider||'';workflow=m.workflow||''
+  intent.hidden=!workflow;intent.value=prefs[tabKey]?.intent||'auto'
   $('pickMode').hidden=!!workflow
   $('pickModel').hidden=!!workflow
   $('sync').hidden=!!service||!!workflow
@@ -583,7 +815,7 @@ function show(m){
   if(changedTab||(!draft.value&&!composing&&document.activeElement!==draft)){
    draft.value=drafts[tabKey]??(session?drafts[String(session)]:null)??''
   }
-  closePicker();selection=prefs[tabKey]?.model||m.choice?.model||m.model||'';strength=prefs[tabKey]?.effort||m.choice?.effort||'';$('mode').value=prefs[tabKey]?.mode||(service?'ask':'agent')
+  closePicker();selection=prefs[tabKey]?.model||m.choice?.model||m.model||'';strength=prefs[tabKey]?.effort||m.choice?.effort||'';$('mode').value=prefs[tabKey]?.mode||(service&&!m.cwd?'ask':'agent')
   modelOptions();stick=positions[tabKey]==null
  }
  working=!!m.working;submitting=!!m.submitting
@@ -596,6 +828,8 @@ function show(m){
  updateFlowTip(m.workflowInfo)
  $('pickWorkflow').classList.toggle('chosen',!!workflow)
  document.body.classList.toggle('workflow',!!workflow)
+ intent.disabled=working||submitting
+ readsButton.hidden=!workflow
  if(workflow)draft.placeholder=t('输入团队任务，可附项目文本文件…','Team task · Attach a project text file…')
  const clip=document.querySelector('.tools [data-do=attach]')
  clip.title=workflow?t('选择一个项目文本文件，供本次协作模型按权限读取','Share one project text file for this task'):labels.attach
@@ -612,7 +846,8 @@ function show(m){
  if(m.rows.length)renderRows(m.rows,switched);files(m.attached)
  if(workflow)workflowProgress(m.rows)
  if(!stick)log.scrollTop=switched?positions[tabKey]:prev
- status(workflow&&working&&m.rows.at(-1)?.state==='complete'?t('正在整理交付结果…','Preparing deliverables…'):workflow&&working&&m.rows.at(-1)?.type==='teamOutput'?'':workflow&&submitting?t('正在准备工作流…','Preparing workflow…'):external?t('Codex 桌面端正在处理…','Codex desktop is working…'):working?t('正在生成…','Working…'):submitting?t('正在连接 Codex…','Connecting to Codex…'):'')
+ const liveTools=service&&!workflow&&working&&m.rows.findLast(r=>r.type==='tool'||r.text)?.type==='tool'
+ status(liveTools?'':workflow&&working&&m.rows.at(-1)?.state==='complete'?t('正在整理交付结果…','Preparing deliverables…'):workflow&&working&&m.rows.at(-1)?.type==='teamOutput'?'':workflow&&submitting?t('正在准备工作流…','Preparing workflow…'):external?t('Codex 桌面端正在处理…','Codex desktop is working…'):working?t('正在生成…','Working…'):submitting?t('正在连接 Codex…','Connecting to Codex…'):'')
  change();scroll();rememberReadingPoint();if(m.focus&&document.activeElement!==draft)draft.focus({preventScroll:true})
 }
 
@@ -622,7 +857,7 @@ function send(){
  if($('send').disabled)return
  submittedDrafts.set(tabKey,draft.value)
  submitting=true;$('alert').hidden=true;status(workflow?t('正在准备工作流…','Preparing workflow…'):t('正在连接 Codex…','Connecting to Codex…'));update()
- post('send',{id:session,text:draft.value,model:$('model').value,effort:strength,readOnly:$('mode').value==='ask'})
+ post('send',{id:session,intent:intent.value,text:draft.value,model:$('model').value,effort:strength,readOnly:$('mode').value==='ask'})
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='chatPalette'){setPalette(m.value);return}
@@ -634,6 +869,7 @@ window.addEventListener('message',({data:m})=>{
  }
  if(m.kind==='pasteDone'){requests.delete(m.token);update();return}
  if(m.kind==='moveDraft'){
+  if(m.from===tabKey&&$('mode').value==='ask')prefs[m.to]={mode:'ask'}
   drafts[m.to]=m.from===tabKey?draft.value:(drafts[m.from]||'')
   delete drafts[m.from];if(tabKey===m.from)draft.value=''
   remember();return
@@ -726,7 +962,8 @@ function paintLevel(){
 function syncPicker(){
  const info=selectedModel(),all=levels()
  $('pickModel').dataset.source=info?.provider?'api':'codex'
- if(service&&!workflow)draft.placeholder=info?.desc?t('发送至 ','Send to ')+info.desc+($('mode').value==='agent'?t(' · 操作需批准',' · Approval required'):''):t('请选择已启用模型','Select an enabled model')
+ enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!draft.value.trim()
+ if(service&&!workflow)draft.placeholder=info?.desc?t('发送至 ','Send to ')+info.desc+($('mode').value==='agent'?t(' · 可修改项目',' · Project editing'):t(' · 只读对话',' · Chat only')):t('请选择已启用模型','Select an enabled model')
  if(!all.includes(strength))strength=all.includes(info?.standard)?info.standard:all[0]||''
  const name=$('model').selectedOptions[0]?.text||'Codex'
  $('pickModel').querySelector('span').textContent=current.querySelector('b').textContent=name
@@ -747,7 +984,7 @@ function closePicker(){
 }
 function drawChoices(){
  const mode=opened==='mode'
- const opts=mode?[{id:'agent',label:'Agent',desc:service?t('逐次批准读写和命令','Approve file access and commands'):t('可编辑项目','Edit project files')},{id:'ask',label:t('只读','Ask'),desc:t('仅分析与回答','Read and explain')}]:models
+ const opts=mode?[{id:'agent',label:'Agent',desc:service?t('依授权读写项目、运行命令','Edit files and run commands with permissions'):t('可编辑项目','Edit project files')},{id:'ask',label:t('只读','Ask'),desc:t('仅分析与回答','Read and explain')}]:models
  choices.replaceChildren()
  let group
  for(const opt of opts){

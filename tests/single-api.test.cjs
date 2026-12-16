@@ -1,0 +1,133 @@
+const test=require('node:test'),assert=require('node:assert/strict'),http=require('node:http')
+const {execute,secretId,endpoint,normalize}=require('../codex-chat/team-engine')
+async function server(t,respond){
+ const calls=[]
+ const app=http.createServer(async(req,res)=>{
+  let body=''
+  for await(const chunk of req)body+=chunk
+  const data=JSON.parse(body)
+  calls.push({...data,url:req.url,key:req.headers.authorization})
+  const msg=respond(data)
+  if(!msg)return
+  res.writeHead(200,{'Content-Type':'application/json'})
+  res.end(JSON.stringify({choices:[{message:{role:'assistant',...msg}}]}))
+ })
+ await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+ t.after(()=>{app.closeAllConnections();app.close()})
+ return {calls,base:'http://127.0.0.1:'+app.address().port+'/v1'}
+}
+const agent=(base,id,tools=[])=>({id,base,model:id,role:id,task:'work '+id,tools})
+test('Ordinary API Agent follows up on text-only advice and performs a verified disk edit',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-single-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'app.js')
+ let text='const ready = false'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ const call=(name,args)=>({tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+ const replies=[{content:'建议改成 true'},call('read_file',{path:'app.js'}),call('edit_file',{path:'app.js',before:'false',after:'true'}),{content:'已修改'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const approvals=[],requestText='帮我修改 app.js'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async job=>{approvals.push(job.name);return true}})
+ assert.deepEqual(approvals,['read_file','edit_file'])
+ assert.equal(fs.readFileSync(file,'utf8'),'const ready = true')
+ assert.match(out,/Codev 已保存.*app.js/)
+ assert.equal(calls.length,4)
+})
+test('Ordinary API Agent respects refusal without replaying the write',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-decline-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const {base,calls}=await server(t,()=>({tool_calls:[{id:'write',type:'function',function:{name:'edit_file',arguments:JSON.stringify({path:'new.js',before:'',after:'x'})}}]}))
+ const requestText='新增 new.js'
+ await assert.rejects(require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,cwd:root,signal:new AbortController().signal,approve:async()=>false}),/declined/)
+ assert.equal(calls.length,1)
+ assert.equal(fs.existsSync(path.join(root,'new.js')),false)
+})
+test('API Agent ignores leaked DSML text, requests a native call and handles a focused UI edit',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-speed-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'test.tsx')
+ let text=' '.repeat(35000)+'display(user.id)'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ const call=(name,args)=>({tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+ const leak='<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="run_command">'
+ const replies=[{content:leak},call('read_file',{path:'test.tsx',query:'display'}),call('edit_file',{path:'test.tsx',before:'user.id',after:'user.name'}),{content:'已显示姓名'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const approvals=[],requestText='这应该显示名字吧'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'assistant',content:leak},{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async job=>{approvals.push(job.name);return true}})
+ assert.deepEqual(approvals,['read_file','edit_file'])
+ assert.equal(calls.some(c=>JSON.stringify(c.messages).includes('DSML')),false)
+ assert.match(calls[2].messages.at(-1).content,/display\(user.id\)/)
+ assert.match(fs.readFileSync(file,'utf8'),/display\(user.name\)/)
+ assert.match(out,/已保存/)
+})
+
+test('Agent searches a single file, saves consecutive edits and reports partial progress after repeated DSML',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-speed-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'test.tsx')
+ let text='display(user.id)\r\ncreator.id\r\nauthor.id'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ const call=(name,args)=>({tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify(args)}}]})
+ const leak='<｜｜DSML｜｜ calls><｜｜DSML｜｜ invoke name="run_command">'
+ t.mock.method(require('../codex-chat/provider-search'),'binary',()=>'/unused')
+ const edit=(id,before,after)=>({id,type:'function',function:{name:'edit_file',arguments:JSON.stringify({path:'test.tsx',before,after})}})
+ const replies=[call('search_code',{path:'test.tsx',query:'creator'}),call('read_file',{path:'test.tsx'}),
+  {tool_calls:[edit('a','display(user.id)\ncreator.id','display(user.name)\ncreator.name'),edit('b','author.id','author.name')]},
+  {content:leak},{content:leak}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const requestText='这应该显示名字吧'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.match(calls[1].messages.at(-1).content,/2: creator.id/)
+ assert.equal(fs.readFileSync(file,'utf8'),'display(user.name)\r\ncreator.name\r\nauthor.name')
+ assert.match(out,/执行中断/)
+ assert.match(out,/已保存文件 · test.tsx/)
+ assert.equal(calls.length,5)
+})
+test('A 39-call inspection batch leaves room to edit the target and verify it',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-focus-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'Overview.tsx')
+ let text='show(label)'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ const call=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}})
+ const replies=[
+  {tool_calls:Array.from({length:39},(_,i)=>call('r'+i,'read_file',{path:'Overview.tsx'}))},
+  {tool_calls:[call('edit','edit_file',{path:'Overview.tsx',before:'show(label)',after:'show(name)'})]},
+  {content:'已保存'}
+ ]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const approvals=[],requestText='优化这个界面'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async job=>{approvals.push(job.name);return true}})
+ assert.deepEqual(approvals,['read_file','edit_file'])
+ assert.equal(calls[1].messages.filter(m=>m.role==='tool').length,39)
+ assert.deepEqual(calls[1].tools.map(t=>t.function.name),['read_file','edit_file'])
+ assert.ok(calls[2].tools.some(t=>t.function.name==='run_command'))
+ assert.equal(fs.readFileSync(file,'utf8'),'show(name)')
+ assert.match(out,/已保存/)
+})
+test('History trimming preserves question and image for 39 steps plus answer',()=>{
+ const {historyStart}=require('../codex-chat/provider-agent')
+ const rows=[{type:'user'},{type:'answer'},{type:'user',images:['shot']},...Array.from({length:39},()=>({type:'tool'})),{type:'answer'}]
+ assert.deepEqual(rows.slice(historyStart(rows))[0].images,['shot'])
+})
+test('Exhausted tool rounds and broken markup have distinct outcomes',async t=>{
+ const {base,calls}=await server(t,()=>({tool_calls:[{id:'list',type:'function',function:{name:'list_files',arguments:'{"path":"."}'}}]}))
+ const requestText='检查目录'
+ const out=await require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:__dirname,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.equal(calls.length,12)
+ assert.match(out,/模型请求上限/)
+ assert.doesNotMatch(out,/无效工具/)
+})

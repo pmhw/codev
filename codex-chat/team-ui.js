@@ -257,7 +257,7 @@ let editing=false,dragId='',backup=null,running=false,current=-1,states=[],prior
 const templates=[
  [t('产品开发','Product engineering'),t('架构师|划分模块、接口与验收标准。;开发工程师|根据方案提供实现和变更说明。;测试工程师|验证边界条件并给出测试用例。','Architect|Define modules, interfaces and acceptance criteria.;Developer|Deliver implementation and explain changes.;QA engineer|Check edge cases and write tests.')],
  [t('代码评审','Code review'),t('代码审查员|按严重程度指出缺陷和定位依据。;架构顾问|分析依赖、性能和维护成本。;修复工程师|整理最小修改方案和回归测试。','Reviewer|Prioritize defects with evidence.;Architect|Assess coupling, performance and maintainability.;Developer|Propose minimal fixes and regression tests.')],
- [t('界面设计','Interface design'),t('交互设计师|整理用户路径、状态与异常处理。;视觉设计师|定义排版、颜色、间距与组件规范。;无障碍审查员|检查键盘操作、对比度和读屏体验。;前端工程师|给出组件实现与响应式布局。','UX designer|Map journeys, states and errors.;Visual designer|Specify typography, colors and spacing.;Accessibility reviewer|Check keyboard access, contrast and screen readers.;Frontend engineer|Implement responsive components.')],
+ [t('界面设计','Interface design'),t('交互设计师|整理用户路径、状态与异常处理。;视觉设计师|定义排版、颜色、间距与组件规范。;无障碍审查员|检查键盘操作、对比度和读屏体验。;前端工程师|按需求修改项目组件并实现响应式布局，报告实际保存的文件。','UX designer|Map journeys, states and errors.;Visual designer|Specify typography, colors and spacing.;Accessibility reviewer|Check keyboard access, contrast and screen readers.;Frontend engineer|Implement responsive components.')],
  [t('数据分析','Data analysis'),t('数据工程师|说明数据来源、清洗和质量限制。;分析师|基于证据分析趋势与不确定性。;报告编辑|汇总结论、图表建议和待核实项。','Data engineer|Identify sources, cleaning and quality limits.;Analyst|Analyze trends and uncertainty from evidence.;Editor|Summarize findings, charts and open questions.')]
 ]
 for(const [id,label] of Object.entries({
@@ -548,7 +548,7 @@ function stage(e){
  renderFlow()
 
 }
-for(const [id,label] of Object.entries({fit:t('适应','Fit'),layout:t('布局','Layout'),promptTitle:t('提示词与输入输出','Prompt and I/O'),strategyTitle:t('执行策略','Execution strategy'),contextTitle:t('上下文','Context'),timeoutTitle:t('超时（秒）','Timeout (seconds)'),effortTitle:t('推理等级','Reasoning effort'),retryTitle:t('失败重试一次（仅无工具节点）','Retry once on failure (tool-free only)')}))$(id).textContent=label
+for(const [id,label] of Object.entries({fit:t('适应','Fit'),layout:t('布局','Layout'),promptTitle:t('提示词与输入输出','Prompt and I/O'),strategyTitle:t('执行策略','Execution strategy'),contextTitle:t('上下文','Context'),timeoutTitle:t('超时秒数 · API 每次请求 / Codex 每个节点','Seconds per API request / Codex node'),effortTitle:t('推理等级','Reasoning effort'),retryTitle:t('无工具失败或 API 请求超时重试一次','Retry tool-free failures or API timeouts once')}))$(id).textContent=label
 $('workflowName').placeholder=t('工作流名称','Workflow name')
 $('workflowName').onchange=$('workflowCategory').onchange=()=>changed()
 $('workflowCategory').setAttribute('aria-label',t('自动匹配类型','Routing category'))

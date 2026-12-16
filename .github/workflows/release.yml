@@ -46,4 +46,4 @@ jobs:
         run: |
           test "$(ls Codev-*.zip | wc -l)" = 3
           sha256sum Codev-*.zip > SHA256SUMS.txt
-          gh release create v0.4.0 Codev-*.zip SHA256SUMS.txt --title "Codev 0.4.0" --notes-file RELEASE.md --target "$GITHUB_SHA"
+          gh release create v0.5.0 Codev-*.zip SHA256SUMS.txt --title "Codev 0.5.0" --notes-file RELEASE.md --target "$GITHUB_SHA"

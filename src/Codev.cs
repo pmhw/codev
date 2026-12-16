@@ -182,7 +182,7 @@ class Codev : Form {
  [STAThread] static int Main(string[] args){
   Application.EnableVisualStyles();LoadLabels();
   Directory.CreateDirectory(profile);
-  if(!File.Exists(Path.Combine(profile,".codev-0.4.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(!File.Exists(Path.Combine(profile,".codev-0.5.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    try{
     var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root};
     init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
