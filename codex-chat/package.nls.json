@@ -3,5 +3,6 @@
   "history": "Codev · Chat history",
   "sync": "Codev · Follow Codex desktop",
   "context": "Codev · Add selection to Codex",
-  "follow": "Follow the active conversation in Codex desktop."
+  "follow": "Follow the active conversation in Codex desktop.",
+  "commit.generate": "Generate commit message"
 }

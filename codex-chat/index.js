@@ -11,6 +11,7 @@ function folder(){
  return root?.uri.scheme&&root.uri.scheme!=='file'?undefined:root?.uri.fsPath
 }
 function activate(ctx){
+ require('./commit-message')(v,ctx)
  let teamBusy=()=>false
  try{teamBusy=require('./team')(v,ctx)}catch(e){console.error('Codev team unavailable',e.message)}
  const gallery=require('./images').createGallery()

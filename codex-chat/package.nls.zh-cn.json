@@ -3,5 +3,6 @@
   "history": "Codev · 对话历史",
   "sync": "Codev · 跟随 Codex 桌面窗口",
   "context": "Codev · 将选区添加到 Codex",
-  "follow": "自动跟随 Codex 桌面窗口的当前对话。"
+  "follow": "自动跟随 Codex 桌面窗口的当前对话。",
+  "commit.generate": "生成提交说明"
 }

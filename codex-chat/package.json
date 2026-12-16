@@ -95,6 +95,11 @@
         "command": "codev.team",
         "title": "Codev · Agent 协作 / Agent Team",
         "icon": "$(organization)"
+      },
+      {
+        "command": "codev.generateCommitMessage",
+        "title": "%commit.generate%",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {
@@ -125,6 +130,13 @@
           "when": "view == codev.dialog",
           "group": "codev@1"
         }
+      ],
+      "scm/inputBox": [
+        {
+          "command": "codev.generateCommitMessage",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        }
       ]
     },
     "keybindings": [
@@ -153,7 +165,11 @@
         "codev.chat.writerConflict": {
           "type": "string",
           "scope": "application",
-          "enum": ["wait", "continue", "ask"],
+          "enum": [
+            "wait",
+            "continue",
+            "ask"
+          ],
           "default": "wait",
           "description": "写入冲突时，等待原会话、自动分支或询问。Wait for the original thread, fork or ask when locked."
         },
@@ -170,5 +186,8 @@
         }
       }
     }
-  }
+  },
+  "enabledApiProposals": [
+    "contribSourceControlInputBoxMenu"
+  ]
 }

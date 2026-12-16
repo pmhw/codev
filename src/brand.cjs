@@ -470,6 +470,9 @@ transform(css,s=>s.includes('codev-title-update')?s+cardCss:s+cardCss+`
 .monaco-workbench .part.titlebar .codev-title-update:hover{background-color:#878bd023!important}
 .codev-title-update.available:after{content:"";width:7px;height:7px;position:absolute;right:3px;top:4px;border-radius:100%;background:#b9bbff;box-shadow:0 0 0 2px #17181c}
 `)
+product.extensionEnabledApiProposals??={}
+const codevProposals=product.extensionEnabledApiProposals['codev.codex-chat']||[]
+product.extensionEnabledApiProposals['codev.codex-chat']=[...new Set([...codevProposals,'contribSourceControlInputBoxMenu'])]
 fs.writeFileSync(prod,JSON.stringify(product,null,2))
 const img=fs.readFileSync(path.resolve(__dirname,'../codex-chat/brand.png')).toString('base64')
 const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><image width="128" height="128" href="data:image/png;base64,'+img+'"/></svg>'
