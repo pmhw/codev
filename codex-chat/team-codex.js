@@ -7,7 +7,7 @@ async function listModels(){
   let cursor
   do{
    const page=await s.request('model/list',{limit:100,cursor})
-   for(const x of page.data)if(!x.hidden)models.push({id:x.model,label:x.displayName||x.model,default:!!x.isDefault})
+   for(const x of page.data)if(!x.hidden)models.push({id:x.model,label:x.displayName||x.model,default:!!x.isDefault,levels:(x.supportedReasoningEfforts||[]).map(level=>level.reasoningEffort)})
    cursor=page.nextCursor
   }while(cursor&&models.length<500)
   return models
@@ -59,7 +59,7 @@ async function runCodex(a,messages,registry,io,probe=false,Client=Server){
   signal.throwIfAborted()
   if(init.model&&init.model!==a.model)throw Error('Codex returned a different model: '+init.model)
   if(probe)return init.model
-  const turn=await server.request('turn/start',{threadId,model:a.model,input:[{type:'text',text:messages[1].content,text_elements:[]}]})
+  const turn=await server.request('turn/start',{threadId,model:a.model,...(a.effort?{effort:a.effort}:{}),input:[{type:'text',text:messages[1].content,text_elements:[]}]})
   turnId=turn.turn.id
   return await done
  }finally{

@@ -35,9 +35,17 @@ function syncModel(){
  $('connection').textContent=!custom?t('使用 Codex 登录，无需 API Key','Uses Codex sign-in · no key needed'):
  provider?.has?t('共享密钥已保存','Shared key saved'):t('密钥可选 · 同一接口共用','Optional key · shared by endpoint')
 }
+function effortOptions(){
+ const agent=agents[index]
+ const levels=agent?.source==='codex'?models.find(m=>m.id===agent.model)?.levels||[]:[]
+ $('nodeEffort').replaceChildren(new Option(t('模型默认','Model default'),''),...levels.map(level=>new Option(level,level)))
+ $('nodeEffort').value=levels.includes(agent?.effort)?agent.effort:''
+ $('nodeEffort').disabled=!levels.length
+}
+$('nodeEffort').onchange=()=>{if(agents[index]){agents[index].effort=$('nodeEffort').value;changed()}}
 $('choose').onchange=()=>{
  const a=agents[index],value=$('choose').value
- if(value==='new'||value.endsWith(':new')){syncModel();return openApi(value.split(':')[0]==='new'?'':value.split(':')[0],'')}
+ if(value==='new'||value.endsWith(':new')){syncModel();return api.postMessage({kind:'manageModels'})}
  if(value.startsWith('c:'))Object.assign(a,{source:'codex',model:value.slice(2),provider:'',base:''})
  else{
   const [id,n]=value.split(':'),p=providers.find(x=>x.id===id)
@@ -48,17 +56,18 @@ $('choose').onchange=()=>{
 }
 const make=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e}
 const message=(text,error=false)=>{$('notice').textContent=text;$('notice').className=error?'error':''}
-const changed=()=>{resetFlow();dirty=true;api.postMessage({kind:'dirty'});message(t('尚未保存 · 运行时自动保存配置','Unsaved · saved when running'))}
+const changed=(record=true)=>{if(record)checkpoint();resetFlow();dirty=true;$('saveState').textContent=t('未保存','Unsaved');api.postMessage({kind:'dirty',agents,name:$('workflowName').value});message(t('尚未保存 · 运行时自动保存配置','Unsaved · saved when running'))}
 function lock(value){
  busy=value
  for(const id of ['template','applyTemplate','saveTemplate','undoTemplate','editTab','apiFields','fields','add','run','save','clear','history','goal','memory'])$(id).disabled=value
+ $('fields').disabled=value||!editing
  $('stop').hidden=!value||!running
  renderFlow()
 }
 function request(kind){
  if(busy)return
  lock(true);$('stop').hidden=!['test','run'].includes(kind);message(kind==='test'?t('正在测试接口…','Testing API…'):t('等待处理…','Working…'))
- api.postMessage({kind,agents,id:agents[index]?.id,goal:$('goal').value,memory:$('memory').checked})
+ api.postMessage({kind,agents,id:agents[index]?.id,name:$('workflowName').value,goal:$('goal').value,memory:$('memory').checked})
 }
 function list(){
  renderFlow()
@@ -76,11 +85,11 @@ function draw(){
  list()
  const a=agents[index]
  if(!a)return
- for(const k of ['role','task'])$(k).value=a[k]
- for(const k of ['enabled','review'])$(k).checked=a[k]
+ for(const k of ['role','task','system','inputRule','outputRule','contextMode','timeout'])$(k).value=a[k]??(k==='contextMode'?'all':k==='timeout'?120:'')
+ for(const k of ['enabled','review','retry'])$(k).checked=a[k]
  $('up').disabled=index===0;$('down').disabled=index===agents.length-1;$('remove').disabled=agents.length===1
  $('copy').disabled=agents.length>=12
- syncModel()
+ syncModel();effortOptions()
  $('tools').replaceChildren()
  for(const tool of tools){
   const l=make('label',tool.label),box=make('input');box.type='checkbox';box.checked=a.tools.includes(tool.id)
@@ -88,7 +97,7 @@ function draw(){
   l.prepend(box);$('tools').append(l)
  }
 }
-for(const k of ['role','task','enabled','review'])$(k).oninput=()=>{
+for(const k of ['role','task','enabled','review','system','inputRule','outputRule','contextMode','timeout','retry'])$(k).oninput=()=>{
  const x=$(k)
  agents[index][k]=x.type==='checkbox'?x.checked:x.value
  if(k==='base'){agents[index].provider='';syncModel()}
@@ -97,20 +106,24 @@ for(const k of ['role','task','enabled','review'])$(k).oninput=()=>{
 }
 for(const k of ['save','test','refresh','run'])$(k).onclick=()=>request(k)
 $('clear').onclick=()=>request('clear')
+$('exportRun').textContent=t('导出结果','Export results')
+$('exportRun').onclick=()=>api.postMessage({kind:'exportRun',index:$('history').value})
+
 $('stop').onclick=()=>api.postMessage({kind:'stop'})
+$('pause').onclick=()=>api.postMessage({kind:'pause'})
 $('goal').oninput=()=>api.postMessage({kind:'draft',value:!!$('goal').value})
 for(const k of ['up','down','copy','add','remove'])$(k).onclick=()=>{
  if(k==='remove'){agents.splice(index,1);index=Math.min(index,agents.length-1)}
  else if(k==='add'||k==='copy'){
   if(agents.length>=12)return message(t('最多 12 个角色','12 agents maximum'),true)
-  const a=k==='copy'?{...agents[index]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:tools.map(x=>x.id),enabled:true,review:false}
+  const a=k==='copy'?{...agents[index],x:undefined,y:undefined,tools:[...agents[index].tools]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:tools.map(x=>x.id),enabled:true,review:false}
   a.id=crypto.randomUUID();agents.push(a);index=agents.length-1
  }else{const to=index+(k==='up'?-1:1);agents.splice(to,0,agents.splice(index,1)[0]);index=to}
  changed();draw()
 }
 function output(e){
  if(e.type==='start'){
-  article=make('article');article.append(make('h2',e.role+'   ·   '+e.model));$('results').append(article)
+  article=make('article');article.dataset.role=e.role;const row=make('div','','wrap');row.append(make('h2',e.role),make('small',e.model,'hint'),make('small',new Date().toLocaleTimeString(),'hint push'));article.append(row);$('results').append(article)
   message((e.index+1)+' / '+e.total+'   ·   '+e.role+t(' 正在处理…',' working…'))
  }else if(e.type==='tool')article.append(make('div','↳ '+(tools.find(x=>x.id===e.name)?.label||e.name),'hint'))
  else if(e.type==='feedback')article.append(make('p','↶ '+e.text))
@@ -140,12 +153,13 @@ window.addEventListener('message',({data:m})=>{
   message(t('团队模板已保存','Team template saved'))
  }
  if(m.kind==='config'){
-  savedTemplates=m.templates||[];drawTemplates()
-  agents=m.agents;tools=m.tools;providers=m.providers
+  savedTemplates=m.templates||[];drawTemplates();$('workflowName').value=m.name||''
+  agents=m.agents;tools=m.tools;providers=m.providers;undo=[];redo=[];lastSnapshot=snapshot()
   $('project').textContent=m.project;recent(m.history);draw()
+  if(m.recovered){dirty=true;$('saveState').textContent=t('已恢复草稿','Draft restored')}
   message(t('按顺序协作，后续角色会收到前面各步的结果。','Each agent receives the previous steps in order.'))
  }
- if(m.kind==='idle'){lock(false);if($('notice').textContent===t('等待处理…','Working…'))message('')}
+ if(m.kind==='idle'){$('pause').hidden=true;lock(false);if($('notice').textContent===t('等待处理…','Working…'))message('')}
  if(m.kind==='error'){
   if(running){running=false;if(current>=0)states[current]='failed';$('phase').textContent=t('已中断','Interrupted');renderFlow()}
   message(m.message,true)
@@ -153,18 +167,24 @@ window.addEventListener('message',({data:m})=>{
  if(m.kind==='native'){
   models=m.models;loaded=true
   for(const a of agents)if(a.source==='codex'&&!a.model)a.model=(models.find(x=>x.default)||models[0])?.id||''
-  if(agents.length){syncModel();list()}
+  if(agents.length){syncModel();effortOptions();list()}
   if(!models.length)message(t('未获取到 Codex 模型，可刷新或使用自定义 API。','Codex unavailable. Refresh or use a custom API.'),true)
  }
  if(m.kind==='catalog'){backup=null;$('undoTemplate').hidden=true;agents=m.agents;providers=m.providers;draw()}
- if(m.kind==='saved'){dirty=false;message(t('配置已保存 · 可在其他角色直接选择模型','Saved · models available to other roles'))}
+ if(m.kind==='saved'){lastSnapshot=snapshot();dirty=false;$('saveState').textContent=t('已保存','Saved');message(t('配置已保存 · 可在其他角色直接选择模型','Saved · models available to other roles'))}
  if(m.kind==='connected')message((m.native?t('Codex 模型可用 · ','Codex model available · '):t('连接成功 · ','Connected · '))+agents[index].model)
+ if(m.kind==='pauseState'){
+  $('pause').textContent=m.paused?t('继续','Resume'):t('暂停','Pause')
+  $('phase').textContent=m.paused?t('本节点结束后暂停','Pause after current node'):t('执行中','Running')
+ }
  if(m.kind==='begin'){
-  running=true;resetFlow();switchMode(false);$('results').replaceChildren();dirty=false;$('stop').hidden=false
+  $('phase').textContent=t('执行中','Running');$('pause').hidden=false;$('pause').textContent=t('暂停','Pause')
+  running=true;resetFlow();openRun();$('results').replaceChildren(make('div',$('goal').value,'taskBubble'));dirty=false;$('stop').hidden=false
  }
  if(m.kind==='event'&&running){
   stage(m.event)
-  if(!['delta','review'].includes(m.event.type))output(m.event)
+  if(!['delta','review','retry'].includes(m.event.type))output(m.event)
+  if(m.event.type==='start'||m.event.type==='output')$('activity').scrollTop=$('activity').scrollHeight
  }
  if(m.kind==='history'){resetFlow();recent(m.history);$('results').replaceChildren();message('')}
  if(m.kind==='done'){
@@ -229,7 +249,7 @@ const templates=[
  [t('数据分析','Data analysis'),t('数据工程师|说明数据来源、清洗和质量限制。;分析师|基于证据分析趋势与不确定性。;报告编辑|汇总结论、图表建议和待核实项。','Data engineer|Identify sources, cleaning and quality limits.;Analyst|Analyze trends and uncertainty from evidence.;Editor|Summarize findings, charts and open questions.')]
 ]
 for(const [id,label] of Object.entries({
- liveTab:t('协作现场','Workspace'),editTab:t('配置编排','Workflow'),applyTemplate:t('套用模板','Apply template'),saveTemplate:t('保存为模板','Save as template'),undoTemplate:t('撤销模板','Undo template'),
+ liveTab:t('协作模式','Team chat'),editTab:t('编辑团队流程','Edit workflow'),applyTemplate:t('套用模板','Apply template'),saveTemplate:t('保存为模板','Save as template'),undoTemplate:t('撤销模板','Undo template'),
  flowTitle:t('团队流程','Team flow'),phase:t('待命','Ready'),steps:t('角色顺序','Roles'),output:t('协作时间线','Activity')
 }))$(id).textContent=label
 $('results').dataset.empty=t('输入任务并开始协作，角色交接和执行结果会显示在这里。','Start a task to see handoffs and results here.')
@@ -256,13 +276,14 @@ function switchMode(edit){
  editing=edit
  $('editTab').setAttribute('aria-pressed',String(edit))
  $('liveTab').setAttribute('aria-pressed',String(!edit))
- $('presets').hidden=$('editor').hidden=!edit
- $('activity').hidden=$('composer').hidden=edit
- $('flowTip').textContent=edit?t('拖动排序 · 点击配置角色','Drag to reorder · Select to configure'):t('按箭头顺序交接','Sequential handoff')
+ $('presets').hidden=!edit
+ $('activity').open=!edit
+ $('fields').disabled=busy||!edit
+ $('flowTip').textContent=edit?t('拖动布局 · 点输出再点输入可改顺序','Drag to lay out · Connect output to input to reorder'):t('按箭头顺序交接','Sequential handoff')
  renderFlow()
 }
 $('editTab').onclick=()=>switchMode(true)
-$('liveTab').onclick=()=>switchMode(false)
+$('liveTab').onclick=openRun
 $('applyTemplate').onclick=()=>{
  if(busy)return
  backup={agents:structuredClone(agents),index}
@@ -284,49 +305,139 @@ function resetFlow(){
  states=[];current=-1;prior='';$('phase').textContent=t('待命','Ready');$('timeline').value=0
  renderFlow()
 }
-function renderFlow(){
- const box=$('flow'),scroll=box.scrollLeft
- box.replaceChildren()
- const paths=['M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5','M7 6 1 12l6 6M17 6l6 6-6 6M14 3l-4 18','M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6','M4 4h16v16H4zM4 10h16M10 10v10']
- let n=0
- agents.forEach((a,i)=>{
-  if(!editing&&!a.enabled)return
-  const pos=a.enabled?n++:-1
-  const state=pos<0?'off':states[pos]||''
-  const card=make('button','','node '+state+(editing&&i===index?' focused':''))
-  const top=make('div','','line'),badge=make('i','','badge')
-  badge.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[i%4]+'"/></svg>'
-  const label={off:t('已停用','Off'),live:t('执行中','Running'),done:t('已完成','Done'),review:t('待审核','Review'),failed:t('已中断','Interrupted')}[state]
-  top.append(badge,make('span',label||String(pos+1).padStart(2,'0')+(a.review?t(' · 审核',' · Review'):'')))
-  card.append(top,make('b',a.role||'Agent'),make('small',a.model||t('未选择模型','No model')))
-  card.title=[a.role,a.model,a.task].join('\n')
-  card.onclick=()=>{if(!busy){index=i;switchMode(true);draw()}}
-  card.draggable=editing&&!busy
-  card.ondragstart=e=>{dragId=a.id;e.dataTransfer.setData('text/plain',a.id);e.dataTransfer.effectAllowed='move'}
-  card.ondragover=e=>{if(dragId&&editing&&!busy){e.preventDefault();card.classList.add('over')}}
-  card.ondragleave=()=>card.classList.remove('over')
-  card.ondragend=()=>{dragId='';box.querySelectorAll('.over').forEach(el=>el.classList.remove('over'))}
-  card.ondrop=e=>{
-   e.preventDefault()
-   const from=agents.findIndex(x=>x.id===dragId);dragId=''
-   if(from<0||busy||!editing||from===i)return
-   agents.splice(i,0,...agents.splice(from,1));index=i;changed();draw()
-  }
-  box.append(card)
- })
- if(!box.childElementCount)box.append(make('small',t('请在配置编排中启用角色。','Enable roles in Workflow.')))
- box.scrollLeft=scroll
- $('timeline').max=Math.max(1,n)
+let zoom=1,connector='',drag=null,lastSnapshot='',undo=[],redo=[]
+const layoutPoint=i=>({x:42+(i%3)*218,y:38+Math.floor(i/3)*128})
+function snapshot(){return JSON.stringify({agents,index,name:$('workflowName').value})}
+function checkpoint(){
+ const next=snapshot()
+ if(lastSnapshot&&next!==lastSnapshot){undo.push(lastSnapshot);if(undo.length>60)undo.shift();redo=[]}
+ lastSnapshot=next
 }
+function restore(from,to){
+ if(busy||!from.length)return
+ to.push(snapshot())
+ const state=JSON.parse(from.pop())
+ agents=state.agents;index=state.index;$('workflowName').value=state.name
+ lastSnapshot=snapshot();changed(false);draw()
+}
+function renderFlow(){
+ const box=$('flow'),plane=make('div','','graphPlane')
+ const scroll=[box.scrollLeft,box.scrollTop]
+ box.replaceChildren(plane)
+ const points=agents.map((a,i)=>Number.isFinite(a.x)&&Number.isFinite(a.y)?a:layoutPoint(i))
+ plane.style.width=Math.max(220,...points.map(a=>a.x+210))+'px'
+ plane.style.height=Math.max(160,...points.map(a=>a.y+138))+'px'
+ plane.style.zoom=zoom
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.classList.add('graphEdges');svg.setAttribute('width','100%');svg.setAttribute('height','100%');plane.append(svg)
+ const enabled=agents.map((a,i)=>a.enabled?i:-1).filter(i=>i>=0)
+ for(let j=1;j<enabled.length;j++){
+  const a=points[enabled[j-1]],b=points[enabled[j]],x=a.x+166,y=a.y+54
+  const wire=document.createElementNS(svg.namespaceURI,'path')
+  wire.setAttribute('d','M '+x+' '+y+' C '+(x+49)+' '+y+' '+(b.x-49)+' '+(b.y+54)+' '+b.x+' '+(b.y+54))
+  wire.setAttribute('stroke','#8296c2');wire.setAttribute('stroke-width','2');wire.setAttribute('fill','none');svg.append(wire)
+ }
+ agents.forEach((a,i)=>{
+  const point=points[i],state=a.enabled?states[enabled.indexOf(i)]||'':'off'
+  const card=make('div','','node '+state+(i===index?' focused':''))
+  card.style.left=point.x+'px';card.style.top=point.y+'px'
+  card.title=[a.role,a.model].filter(Boolean).join('\n')
+  card.tabIndex=0
+  const label={off:t('停用','Disabled'),live:t('运行','Running'),done:t('成功','Succeeded'),review:t('等待审核','Awaiting review'),failed:t('失败','Failed')}[state]
+  card.append(make('small',label||t('等待','Waiting')),make('b',a.role||'Agent'),make('small',a.model||'—'))
+  const select=()=>{index=i;draw();if(running){$('activity').open=true;const nodeOutput=[...$('results').querySelectorAll('article')].reverse().find(el=>el.dataset.role===a.role);nodeOutput?.scrollIntoView({block:'nearest'})}}
+  card.onkeydown=e=>{if(e.key==='Enter'&&e.target===card)select()}
+  card.onpointerdown=e=>{
+   if(e.button!==0||e.target.closest('button'))return
+   if(busy||!editing)return
+   drag={id:a.id,x:e.clientX,y:e.clientY,left:point.x,top:point.y,moved:false}
+   card.setPointerCapture(e.pointerId)
+  }
+  card.onpointermove=e=>{
+   if(drag?.id!==a.id)return
+   const dx=(e.clientX-drag.x)/zoom,dy=(e.clientY-drag.y)/zoom
+   if(Math.abs(dx)+Math.abs(dy)<4&&!drag.moved)return
+   drag.moved=true;a.x=Math.max(18,Math.min(6000,drag.left+dx));a.y=Math.max(16,Math.min(6000,drag.top+dy))
+   card.style.left=a.x+'px';card.style.top=a.y+'px'
+  }
+  card.onpointerup=()=>{if(drag?.id!==a.id)return;const moved=drag.moved;drag=null;if(moved){index=i;changed();draw()}}
+  card.onpointercancel=card.onpointerup
+  card.onclick=e=>{if(!e.target.closest('button'))select()}
+  if(editing&&!busy){
+   const out=make('button',connector===a.id?'●':'›','port out')
+   out.title=t('选择连线起点','Select connection source')
+   out.onclick=()=>{connector=a.id;renderFlow()}
+   const input=make('button','‹','port in')
+   input.title=t('接到选中节点之后','Connect after selected node')
+   input.onclick=()=>{
+    if(!connector||connector===a.id)return
+    const source=agents.find(x=>x.id===connector)
+    if(!source)return
+    agents.splice(agents.indexOf(a),1);agents.splice(agents.indexOf(source)+1,0,a)
+    connector='';index=agents.indexOf(a);changed();draw()
+   }
+   card.append(input,out)
+  }
+  plane.append(card)
+ })
+ box.scrollLeft=scroll[0];box.scrollTop=scroll[1];$('timeline').max=Math.max(1,enabled.length)
+}
+$('backward').onclick=()=>restore(undo,redo)
+$('forward').onclick=()=>restore(redo,undo)
+$('layout').onclick=()=>{if(busy)return;agents.forEach((a,i)=>Object.assign(a,layoutPoint(i)));changed();draw()}
+const setZoom=value=>{zoom=Math.max(.25,Math.min(2,value));renderFlow()}
+$('zoomIn').onclick=()=>setZoom(zoom+.15)
+$('zoomOut').onclick=()=>setZoom(zoom-.15)
+$('fit').onclick=()=>{
+ const points=agents.map((a,i)=>Number.isFinite(a.x)?a:layoutPoint(i))
+ setZoom(Math.min(1,$('flow').clientWidth/Math.max(1,...points.map(a=>a.x+205)),$('flow').clientHeight/Math.max(1,...points.map(a=>a.y+138))))
+ $('flow').scrollTo(0,0)
+}
+$('flow').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom+(e.deltaY<0?.1:-.1))}},{passive:false})
+let pan
+$('flow').onpointerdown=e=>{
+ if(e.target.closest('.node'))return
+ pan={x:e.clientX,y:e.clientY,left:$('flow').scrollLeft,top:$('flow').scrollTop}
+ $('flow').setPointerCapture(e.pointerId)
+}
+$('flow').onpointermove=e=>{if(pan)$('flow').scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY)}
+$('flow').onpointerup=$('flow').onpointercancel=()=>{pan=null}
+
+function openRun(){
+ const dialog=$('collaborationDialog')
+ if(!dialog.open)dialog.showModal()
+ $('activity').open=true
+}
+$('collaborationTitle').textContent=t('团队协作对话','Team collaboration')
+$('closeRun').textContent=t('返回编排','Back to workflow')
+$('closeRun').onclick=()=>$('collaborationDialog').close()
+$('closeWorkflow').textContent=t('关闭','Close')
+$('closeWorkflow').onclick=()=>request('closeWorkflow')
+$('shortcutHint').textContent=t('Ctrl/⌘+S 保存 · Ctrl/⌘+Enter 协作 · F 适应画布','Ctrl/⌘+S Save · Ctrl/⌘+Enter Team chat · F Fit')
+$('shortcutHint').title=t('Ctrl/⌘+Z 撤销 · Ctrl/⌘+Shift+Z 重做 · Delete 删除节点','Ctrl/⌘+Z Undo · Ctrl/⌘+Shift+Z Redo · Delete Remove node')
+new MutationObserver(()=>{$('runPhase').textContent=$('phase').textContent}).observe($('phase'),{childList:true,subtree:true})
+document.addEventListener('keydown',event=>{
+ const command=event.ctrlKey||event.metaKey
+ const text=event.target.closest?.('input,textarea,select,[contenteditable]')
+ const key=event.key.toLowerCase()
+ if(command&&key==='s'){event.preventDefault();request('save')}
+ else if(command&&key==='enter'){event.preventDefault();if($('collaborationDialog').open)request('run');else openRun()}
+ else if(!text&&!$('collaborationDialog').open&&!busy){
+  if(command&&key==='z'){event.preventDefault();$(event.shiftKey?'forward':'backward').click()}
+  if(!command&&key==='f')$('fit').click()
+  if(!command&&key==='delete'&&event.target.closest('.node'))$('remove').click()
+ }
+})
 function stage(e){
+ if(e.type==='retry'){$('results').append(make('div',e.role+' · '+t('正在重试','Retrying'),'handoff'));return}
  if(e.type==='start'){
-  if(prior)$('results').append(make('div',prior+'   →   '+e.role,'handoff'))
+  if(prior)$('results').append(make('div',t('交接 ','Handoff ')+prior+'   →   '+e.role,'handoff'))
   prior=e.role;current=e.index;states=Array(current).fill('done');states[current]='live'
   $('timeline').value=current
   $('phase').textContent=(current+1)+' / '+e.total+' · '+t('执行中','Running')
   stream=null
  }else if(e.type==='delta'){
-  if(!stream){stream=make('div','','stream');article.append(stream)}
+  if(!stream){stream=make('div','','stream');article?.append(stream)}
   if(stream.childNodes.length===0)stream.append(document.createTextNode(''))
   if(stream.firstChild.length<50000)stream.firstChild.appendData(e.text)
   return
@@ -337,9 +448,19 @@ function stage(e){
   return renderFlow()
  }else if(e.type==='feedback')$('phase').textContent=t('返工','Revising')
  renderFlow()
- const active=$('flow').querySelector('.live')
- if(active)$('flow').scrollLeft=Math.max(0,active.offsetLeft-40)
+
 }
-switchMode(false)
+for(const [id,label] of Object.entries({fit:t('适应','Fit'),layout:t('布局','Layout'),promptTitle:t('提示词与输入输出','Prompt and I/O'),strategyTitle:t('执行策略','Execution strategy'),contextTitle:t('上下文','Context'),timeoutTitle:t('超时（秒）','Timeout (seconds)'),effortTitle:t('推理等级','Reasoning effort'),retryTitle:t('失败重试一次（仅无工具节点）','Retry once on failure (tool-free only)')}))$(id).textContent=label
+$('workflowName').placeholder=t('工作流名称','Workflow name')
+$('workflowName').onchange=()=>changed()
+$('contextMode').replaceChildren(new Option(t('全部前置输出','All prior outputs'),'all'),new Option(t('仅上一节点','Previous node'),'last'),new Option(t('仅任务目标','Goal only'),'none'))
+$('key').onclick=()=>api.postMessage({kind:'manageModels'})
+for(const [role,task] of [[t('架构师','Architect'),t('拆解任务并设计接口','Design interfaces and break down work')],[t('开发工程师','Developer'),t('实现方案并验证','Implement and verify')],[t('审查员','Reviewer'),t('检查边界与风险','Review edge cases and risks')]]){
+ const button=make('button',role)
+ button.onclick=()=>{if(busy||agents.length>=12)return;$('add').click();Object.assign(agents[index],{role,task});changed();draw()}
+ $('resources').append(button)
+}
+$('resources').append(make('p',t('并行、条件分支、通用循环暂不可用','Parallel, branching and general loops unavailable'),'hint'))
+switchMode(true)
 
 lock(true);api.postMessage({kind:'init'})

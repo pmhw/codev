@@ -59,16 +59,51 @@ article:before{content:'';border-radius:50%;width:9px;height:9px;background:#aba
 #timeline{height:3px;width:100%;accent-color:#a8abff;display:block;margin-bottom:14px;border:none}
 #timeline::-webkit-progress-bar{background:#2b2f3b}#timeline::-webkit-progress-value{background:#abaaee;transition:width .3s}
 @media(max-width:540px){#switches{gap:14px}#phase{font-size:11px}.node{flex-basis:148px}#project{display:none}header #save{margin-left:auto}#composer{padding:10px}#activity .wrap{gap:6px}.line{flex-wrap:wrap}#notice{margin:7px 0}#flowHead{gap:5px}#history{max-width:100%}}
+body{background:var(--vscode-editor-background,#15171c)}
+main{max-width:none;padding:12px;display:flex;flex-direction:column;height:100vh}
+#toolbar{flex-wrap:wrap;border-bottom:1px solid #353945;padding-bottom:9px}
+#toolbar h1{font-size:15px}#workflowName{width:min(170px,25vw);padding:4px 6px}
+#switches,#presets{margin-bottom:5px}#goal{min-height:38px;font-size:13px}#composer{padding:6px 10px}
+#studio{display:grid;grid-template-columns:155px minmax(0,1fr) 268px;min-height:320px;flex:1;gap:8px}
+#library,#editor,#stage{min-width:0;border:1px solid #303440;border-radius:7px;background:#181b22;overflow:auto}
+#library,#editor{padding:10px}#library summary,details summary{cursor:pointer}#resources button{display:block;width:100%;margin-top:6px;text-align:left}
+#stage{display:flex;flex-direction:column;overflow:hidden}
+#flowHead{padding:6px;margin:0}#flowHead h2{font-size:12px}#canvasTools{display:flex;flex-wrap:wrap;gap:3px}#canvasTools button{padding:3px 6px}
+#flow{display:block;flex:1;min-height:170px;overflow:auto;padding:0;background-color:#14171e;background-image:radial-gradient(#343b4d 1px,transparent 1px);background-size:17px 17px;touch-action:none}
+.graphPlane{position:relative;transform-origin:0 0}.graphEdges{position:absolute;inset:0;pointer-events:none}
+#flow .node{position:absolute;width:166px;height:79px;max-width:none;padding:7px 10px;touch-action:none}
+#flow .node:after{content:none}.node review,.node.review{border-color:#c8a16f}
+.node.live{border-color:#90adf5}.node.done{border-color:#67b69d}.node.failed{border-color:#df8388}
+.port{position:absolute;top:32px;z-index:2;padding:0;width:16px;height:16px;border-radius:50%;color:#bfcaff;background:#252e42;line-height:12px}.port.in{left:-8px}.port.out{right:-8px}
+#activity{margin:0;padding:7px;max-height:37%;overflow:auto;border-radius:0}#activity summary{font-weight:600}
+#fields{border:0;padding:0}#fields .pair{display:block}#fields select{max-width:100%}#fields details{margin-top:12px}
+@media(max-width:850px){#studio{grid-template-columns:minmax(0,1fr) 222px}#library{grid-column:1/-1}#resources button{display:inline-block;width:auto;margin-right:5px}}
+@media(max-width:570px){#studio{display:block;overflow:auto}#stage{min-height:350px}#flow{min-height:235px}#activity{max-height:190px}#editor{margin-top:6px}}
+#flow .node{height:108px;grid-template-rows:auto 1fr auto}
+#flow .node b,#flow .node small{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;overflow:auto;scrollbar-width:thin}
+#flow .node small{max-height:30px}
+#flow .port{top:46px}
+#collaborationDialog{color:var(--vscode-editor-foreground,#e2e5ed);background:var(--vscode-editor-background,#171a21);border:1px solid #414858;border-radius:12px;width:min(780px,94vw);height:min(720px,92vh);padding:14px}
+#collaborationDialog[open]{display:flex;flex-direction:column;gap:9px}
+#collaborationDialog::backdrop{background:#080b15a8}
+#collaborationDialog #activity{min-height:0;max-height:none;flex:1;overflow:auto}
+#collaborationDialog #results article{background:#222733;border:1px solid #333c50;border-radius:9px;margin:8px 0;padding:10px 12px}
+#collaborationDialog #results article:before{content:none}
+#collaborationDialog .taskBubble{background:#314d80;border-radius:9px;padding:8px 11px;margin:10px 0 10px auto;width:fit-content;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
+#collaborationDialog #goal{max-height:130px}
+#shortcutHint{font-size:11px;overflow-wrap:anywhere}
 </style></head><body><main>
-<header><div><div class="kicker">CODEV / AGENTS</div><h1 id="heading"></h1></div><span class="hint push" id="project"></span><button id="save"></button></header>
-<nav id="switches"><button id="liveTab"></button><button id="editTab"></button><span id="phase" role="status"></span></nav>
-<div id="composer"><textarea id="goal" rows="3"></textarea>
-<div class="wrap"><label><input type="checkbox" id="memory"><span id="memoryLabel"></span></label><span class="push hint" id="count"></span><button class="main" id="run"></button><button id="stop" hidden></button></div>
-</div><div id="notice" role="status"></div>
+<header id="toolbar"><h1 id="heading"></h1><input id="workflowName" maxlength="80"><span id="project" hidden></span><span id="saveState" class="hint push"></span><button id="save"></button><button id="closeWorkflow"></button></header>
+<nav id="switches"><button id="liveTab"></button><button id="editTab"></button><span id="shortcutHint" class="hint"></span><span id="phase" role="status"></span></nav>
+<div id="notice" role="status"></div>
 <div class="wrap" id="presets" hidden><select id="template"></select><button id="applyTemplate"></button><button id="saveTemplate"></button><button hidden id="undoTemplate"></button></div>
-<div id="flowHead"><h2 id="flowTitle"></h2><span class="hint push" id="flowTip"></span></div>
-<div id="flow"></div><progress id="timeline" value="0" max="1" aria-labelledby="flowTitle"></progress>
-<div class="grid" id="editor" hidden><aside><h2 id="steps"></h2><div id="agents"></div><button id="add"></button><p class="hint" id="source"></p></aside>
+<div id="studio">
+<aside id="library"><details open><summary id="steps"></summary><div id="agents" hidden></div><button id="add"></button><div id="resources"></div><p class="hint" id="source"></p></details></aside>
+<section id="stage"><div id="flowHead"><h2 id="flowTitle"></h2><span id="flowTip" class="hint"></span><div id="canvasTools" class="push"><button id="backward">↶</button><button id="forward">↷</button><button id="zoomOut">−</button><button id="zoomIn">+</button><button id="fit"></button><button id="layout"></button></div></div>
+<div id="flow"></div><progress id="timeline" value="0" max="1"></progress>
+
+</section>
+<div id="editor">
 <fieldset class="box" id="fields">
 <div class="line"><label><input type="checkbox" id="enabled"><b id="enabledLabel"></b></label><button class="tiny push" id="up">↑</button><button class="tiny" id="down">↓</button><button class="tiny" id="copy"></button><button class="tiny" id="remove"></button></div>
 <div class="pair"><label class="input"><span id="roleLabel"></span><input id="role" maxlength="80"></label><label class="input"><span id="chooseLabel"></span><select id="choose"></select></label></div>
@@ -76,9 +111,22 @@ article:before{content:'';border-radius:50%;width:9px;height:9px;background:#aba
 <label class="input"><span id="taskLabel"></span><textarea id="task" rows="3" maxlength="6000"></textarea></label>
 <div class="input" id="toolsLabel"></div><div class="wrap" id="tools"></div>
 <label><input type="checkbox" id="review"><span id="reviewLabel"></span></label>
-</fieldset></div>
-<div class="box" id="activity"><div class="wrap"><h2 id="output"></h2><select class="push" id="history"></select><button class="tiny" id="clear"></button></div><div id="results"></div></div>
+<details open><summary id="promptTitle"></summary>
+<label class="input">System<textarea id="system" maxlength="4000"></textarea></label>
+<label class="input">Input<textarea id="inputRule" maxlength="2000"></textarea></label>
+<label class="input">Output<textarea id="outputRule" maxlength="2000"></textarea></label></details>
+<details><summary id="strategyTitle"></summary>
+<label class="input"><span id="effortTitle"></span><select id="nodeEffort"></select></label><label class="input"><span id="contextTitle"></span><select id="contextMode"></select></label>
+<label class="input"><span id="timeoutTitle"></span><input id="timeout" type="number" min="5" max="300"></label>
+<label><input id="retry" type="checkbox"><span id="retryTitle"></span></label></details>
+</fieldset></div></div>
 </main>
+<dialog id="collaborationDialog" aria-labelledby="collaborationTitle">
+<div class="wrap collaborationHeader"><h2 id="collaborationTitle"></h2><span id="runPhase" class="hint push"></span><button id="closeRun"></button></div>
+<details class="box" id="activity" open><summary id="output"></summary><div class="wrap"><select id="history"></select><button class="tiny" id="clear"></button><button id="exportRun"></button></div><div id="results"></div></details><div id="composer"><textarea id="goal" rows="3"></textarea>
+<div class="wrap"><label><input type="checkbox" id="memory"><span id="memoryLabel"></span></label><span class="push hint" id="count"></span></div>
+</div><div class="wrap collaborationActions"><button id="pause" hidden></button><button id="stop" hidden></button><button class="main push" id="run"></button></div>
+</dialog>
 <dialog id="apiDialog" aria-labelledby="apiTitle"><fieldset id="apiFields">
 <h2 id="apiTitle"></h2>
 <label class="input"><span id="providerLabel"></span><select id="provider"></select></label>

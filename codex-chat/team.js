@@ -4,7 +4,8 @@ const engine=require('./team-engine')
 module.exports=function register(v,ctx){
  const w=v.window,ws=v.workspace,zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
  const dialog=require('./dialogs')(v)
- const configKey='codev.workflow.v1',historyKey='codev.tasks.v1',templateKey='codev.team.templates.v1'
+ const configKey='codev.workflow.v1',historyKey='codev.tasks.v1',nameKey='codev.workflow.name.v1',draftKey='codev.workflow.draft.v1',templateKey='codev.team.templates.v1'
+ let paused=false,resumePause
  let panel,controller,source,dirty=false,locked=false,draft=false
  const defaults=()=>[
   [t('架构师','Architect'),t('拆解需求，列出实现步骤、接口约定与验收条件。','Break down the request into interfaces, steps and acceptance criteria.')],
@@ -65,11 +66,13 @@ module.exports=function register(v,ctx){
   send('native',{models})
  }
  async function snapshot(){
-  const agents=ctx.globalState.get(configKey)||defaults()
+  const recovered=ctx.workspaceState.get(draftKey)
+  const agents=recovered?.agents||ctx.globalState.get(configKey)||defaults()
+  dirty=!!recovered
   const tools=Object.entries(registry()).map(([id,x])=>({id,label:x.label}))
   for(const a of agents)if(!a.source)a.source=a.base?'api':'codex'
   await library.bind(agents)
-  send('config',{templates:ctx.globalState.get(templateKey,[]),agents,tools,providers:await library.list(),history:ctx.workspaceState.get(historyKey,[]),project:ws.name||''})
+  send('config',{recovered:!!recovered,name:recovered?.name??ctx.globalState.get(nameKey,''),templates:ctx.globalState.get(templateKey,[]),agents,tools,providers:await library.list(),history:ctx.workspaceState.get(historyKey,[]),project:ws.name||''})
   capture(source)
   refresh()
  }
@@ -78,6 +81,7 @@ module.exports=function register(v,ctx){
   await ctx.globalState.update(configKey,agents)
   send('catalog',{agents,providers:await library.list()})
   dirty=false
+  await ctx.workspaceState.update(draftKey,undefined)
  }
  const review=async a=>{
   const signal=controller.signal
@@ -91,14 +95,48 @@ module.exports=function register(v,ctx){
   }
  }
  async function receive(m){
-  if(m.kind==='stop'){controller?.abort();return}
+  if(m.kind==='manageModels')return v.commands.executeCommand('codev.openApiWindow')
+  if(m.kind==='pause'&&controller){
+   paused=!paused
+   if(!paused)resumePause?.()
+   send('pauseState',{paused});return
+  }
+  if(m.kind==='stop'){controller?.abort();resumePause?.();return}
   if(m.kind==='draft'){draft=!!m.value;return}
-  if(m.kind==='dirty'){dirty=true;return}
+  if(m.kind==='dirty'){
+   try{
+    const agents=engine.normalize(m.agents,registry(source))
+    dirty=true
+    await ctx.workspaceState.update(draftKey,{agents,name:String(m.name||'').slice(0,80)})
+   }catch(e){send('error',{message:e.message})}
+   return
+  }
   if(locked){if(m.kind==='init')await snapshot();else send('error',{message:t('接口正在处理，请稍后重试','Busy, try again shortly')});send('idle');return}
   locked=true
   try{
    if(m.kind==='init')return await snapshot()
    if(m.kind==='refresh')return await refresh()
+   if(m.kind==='closeWorkflow'){
+    if(dirty||draft){
+     const discard=t('放弃并关闭','Discard and close')
+     if(await dialog.confirm(t('有未保存内容','Unsaved changes'),{detail:t('取消后可返回编排保存，或返回协作对话继续编辑任务。','Cancel to return and save the workflow or continue editing the task.')},discard)!==discard)return
+     await ctx.workspaceState.update(draftKey,undefined)
+     dirty=false;draft=false
+    }
+    panel?.dispose();return
+   }
+   if(m.kind==='exportRun'){
+    const runs=ctx.workspaceState.get(historyKey,[])
+    const index=Number(m.index||0)
+    const result=Number.isSafeInteger(index)&&runs[index]
+    if(!result)throw Error(t('没有可导出的结果','No results to export'))
+    const file=await w.showSaveDialog({filters:{Markdown:['md']},defaultUri:ws.workspaceFolders?.[0]&&v.Uri.joinPath(ws.workspaceFolders[0].uri,'codev-workflow.md')})
+    if(file){
+     const sections=result.steps.map(step=>'## '+step.role+' · '+step.model+'\n\n'+step.text)
+     await ws.fs.writeFile(file,Buffer.from(['# '+t('协作结果','Workflow results'),result.goal,...sections].join('\n\n')))
+    }
+    return
+   }
    if(m.kind==='clear'){
     const yes=t('清除','Clear')
     if(await dialog.confirm(t('清除当前工作区的协作记录？','Clear team history for this workspace?'),{},yes)!==yes)return
@@ -133,7 +171,7 @@ module.exports=function register(v,ctx){
     if(m.clear||secret)await library.set(a,m.clear?'':secret)
     await save(agents);send('saved');send('apiSaved');return
    }
-   if(m.kind==='save'){await save(agents);send('saved');return}
+   if(m.kind==='save'){await ctx.globalState.update(nameKey,String(m.name||'').trim().slice(0,80));await save(agents);send('saved');return}
    if(m.kind==='test'){
     if(!a?.model)throw Error(t('请填写模型 ID','Enter model ID'))
     controller=new AbortController()
@@ -152,6 +190,7 @@ module.exports=function register(v,ctx){
    if(!ws.isTrusted&&enabled.some(x=>x.tools.length))throw Error(t('使用项目工具前请先信任工作区','Workspace trust required for tools'))
    const history=ctx.workspaceState.get(historyKey,[])
    const memory=m.memory&&history.length?history[0].steps.at(-1)?.text.slice(-5000):undefined
+   for(const agent of enabled){if(!models.find(model=>model.id===agent.model)?.levels?.includes(agent.effort)||agent.source!=='codex')agent.effort=''}
    controller=new AbortController()
    const yes=t('开始协作','Run team')
    const rows=enabled.map(role=>({
@@ -164,16 +203,17 @@ module.exports=function register(v,ctx){
     summary,rows,signal:controller.signal,detail:memory?t('包含上次任务结果','Includes the last task result'):''
    },yes)!==yes)return
    controller.signal.throwIfAborted()
+   await ctx.globalState.update(nameKey,String(m.name||'').trim().slice(0,80))
    await save(agents)
    controller.signal.throwIfAborted()
    send('begin')
-   const steps=await engine.execute(agents,tools,goal,memory,{review,key:getKey,signal:controller.signal,event:event=>send('event',{event})})
+   const steps=await engine.execute(agents,tools,goal,memory,{review,key:getKey,signal:controller.signal,checkpoint:async()=>{if(paused&&!controller.signal.aborted)await new Promise(resolve=>{resumePause=resolve})},event:event=>send('event',{event})})
    const updated=[{goal,steps,at:Date.now()},...history].slice(0,5)
    while(updated.length>1&&JSON.stringify(updated).length>350000)updated.pop()
    await ctx.workspaceState.update(historyKey,updated)
    draft=false;send('done',{history:updated})
   }catch(e){send('error',{message:controller?.signal.aborted?t('已停止','Stopped'):String(e.message).slice(0,300)})}
-  finally{controller=null;locked=false;send('idle')}
+  finally{paused=false;resumePause?.();resumePause=null;controller=null;locked=false;send('idle')}
  }
  function open(restored){
   capture(w.activeTextEditor)
@@ -183,7 +223,15 @@ module.exports=function register(v,ctx){
   web.options={enableScripts:true,localResourceRoots:[ctx.extensionUri]}
   panel.iconPath=v.Uri.joinPath(ctx.extensionUri,'brand.png')
   web.onDidReceiveMessage(receive)
-  panel.onDidDispose(()=>{controller?.abort();panel=null;dirty=false;draft=false})
+  panel.onDidDispose(()=>{
+   const unsaved=dirty
+   controller?.abort();resumePause?.();panel=null;dirty=false;draft=false
+   if(unsaved){
+    const reopen=t('恢复编排','Restore workflow')
+    void dialog.confirm(t('未保存的团队流程已保留','Unsaved workflow draft retained'),{detail:t('重新打开协作即可恢复草稿。','Open Team to restore the draft.')},reopen)
+     .then(choice=>{if(choice===reopen&&!panel)open()}).catch(()=>{})
+   }
+  })
   web.html=require('fs').readFileSync(path.join(ctx.extensionPath,'team.html'),'utf8').replaceAll('__NONCE__',crypto.randomBytes(16).toString('hex')).replace('__LANG__',zh?'zh':'en').replace(/ASSET\(([a-z.-]+)\)/g,(_,name)=>web.asWebviewUri(v.Uri.joinPath(ctx.extensionUri,name)).toString())
  }
  ctx.subscriptions.push(ws.registerTextDocumentContentProvider('codev-team-diff',{provideTextDocumentContent:u=>previews.get(u.toString())}),ws.onDidCloseTextDocument(d=>previews.delete(d.uri.toString())),w.onDidChangeActiveTextEditor(capture),w.onDidChangeTextEditorSelection(e=>{if(e.textEditor===w.activeTextEditor)capture(e.textEditor)}),v.commands.registerCommand('codev.team',()=>open()),w.registerWebviewPanelSerializer('codev.team',{deserializeWebviewPanel:async p=>open(p)}),{dispose(){controller?.abort();panel?.dispose()}})

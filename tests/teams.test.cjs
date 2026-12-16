@@ -118,3 +118,23 @@ test('Native requests use an ephemeral thread and allow only assigned plugins',a
  assert.equal(await runCodex(agent('','native',['selection']),[{content:'role'},{content:'goal'}],{selection:{spec:{description:'selection',parameters:{}},run:()=> 'read'}},io(),false,Mock),'done')
  assert(disposed)
 })
+test('Workflow retries model failure and obeys node context policy',async t=>{
+ let attempts=0
+ const {base,calls}=await server(t,req=>{
+  if(req.model==='first'&&++attempts===1)return {content:''}
+  return {content:req.model+' result'}
+ })
+ const events=[]
+ let checkpoints=0
+ const steps=await execute([
+  {...agent(base,'first'),retry:true,system:'Use plain language'},
+  {...agent(base,'second'),contextMode:'none',outputRule:'Return Markdown'}
+ ],{},'Build a report','old memory',{...io(),event:e=>events.push(e),checkpoint:async()=>{checkpoints++}})
+ assert.deepEqual(calls.map(c=>c.model),['first','first','second'])
+ assert(events.some(e=>e.type==='retry'))
+ assert.match(calls[0].messages[0].content,/Use plain language/)
+ assert.match(calls[2].messages[0].content,/Return Markdown/)
+ assert.doesNotMatch(calls[2].messages[1].content,/first result|old memory/)
+ assert.equal(steps[1].text,'second result')
+ assert.equal(checkpoints,4)
+})
