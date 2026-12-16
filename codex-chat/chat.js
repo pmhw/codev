@@ -503,7 +503,11 @@ function row(r){
   }
  }else if(r.type==='checklist'){
   if(r.text)e.append(element('div','',r.text))
-  for(const step of r.plan)e.append(element('div','task',(step.status==='completed'?'✓ ':step.status==='inProgress'?'◉ ':'○ ')+step.step))
+  for(const step of r.plan){
+   const line=element('div','task')
+   line.append(element('span',step.status==='completed'?'ok':step.status==='failed'?'bad':'',({completed:'✓',failed:'×',inProgress:'◉'})[step.status]||'○'),element('span','',step.step))
+   e.append(line)
+  }
  }else e.textContent=r.text
  return e
 }
@@ -512,6 +516,7 @@ function renderRows(rows,switched=false){
  for(const r of rows){
   if(r.type==='tool'&&parts.at(-1)?.[0].type==='tool')parts.at(-1).push(r)
   else if(r.type==='tool'||r.type==='teamOutput'||r.text||r.images?.length||r.mentions?.length||r.plan)parts.push([r])
+  if(r.type==='user'&&r.agentPlan?.plan)parts.push([{type:'checklist',itemId:'api-plan-'+r.itemId,...r.agentPlan}])
  }
  if(switched||previousKey!==tabKey||log.querySelector('.empty')){log.replaceChildren();previousKey=tabKey}
  notice?.remove()

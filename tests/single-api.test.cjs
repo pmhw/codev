@@ -153,3 +153,25 @@ test('Short follow-up recovers a stale path and re-reads the target before savin
  assert.match(out,/已保存/)
  assert.equal(fs.readFileSync(file,'utf8'),'.chip { padding: 6px }')
 })
+
+test('Failed JSON validation requests correction and rechecks the newly created file',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-json-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'data.json')
+ let text
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>{text=fs.readFileSync(file,'utf8');return doc},applyEdit:async e=>{text=e.after;return true}},Uri:{file:x=>x},Range:class{},WorkspaceEdit:class{replace(uri,range,after){this.after=after}}}
+ const edit=(before,after)=>({tool_calls:[{id:'edit'+before.length,type:'function',function:{name:'edit_file',arguments:JSON.stringify({path:'data.json',before,after})}}]})
+ const replies=[edit('','{bad}'),{content:'done'},edit('{bad}','{}'),{content:'fixed'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const requestText='从零创建一个配置文件，不要执行命令'
+ const plans=[]
+ await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,progress:x=>plans.push(x),event:()=>{},approve:async j=>j.edit})
+ assert.ok(!calls[0].tools.some(x=>x.function.name==='run_command'))
+ assert.match(calls[2].messages.at(-1).content,/failed syntax/)
+ assert.ok(plans.some(x=>x.plan[2].status==='failed'))
+ assert.equal(plans.at(-1).plan[2].status,'completed')
+ assert.equal(plans.at(-1).plan[3].status,'pending')
+ assert.equal(fs.readFileSync(file,'utf8'),'{}')
+})

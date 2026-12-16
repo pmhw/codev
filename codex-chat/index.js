@@ -134,7 +134,9 @@ function activate(ctx){
    if(phase!=='delta')show(a)
    if(a.watch===job.id&&current===a.key)tell('commandDetail',{key:a.key,id:job.id,...info})
   }
-  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,signal,approve,event,requestText,context,zh:v.env.language.startsWith("zh")})
+  const question=a.rows.find(r=>r.itemId===a.turn)
+  const progress=plan=>{if(question){const first=!question.agentPlan;question.agentPlan=plan;if(first)show(a)}}
+  return require('./provider-agent').run(v,agent,key,history,{cwd:a.cwd,progress,signal,approve,event,requestText,context,zh:v.env.language.startsWith("zh")})
  }
 
  async function providerSend(a,m){
@@ -179,7 +181,7 @@ function activate(ctx){
    history.push({role:'user',content:images.length?parts:content})
    signal.throwIfAborted()
    a.turn=crypto.randomUUID()
-   const question={type:'user',itemId:a.turn,text:content,images,implement:m.readOnly===false&&apiContext.editing(m.text,context.previous)}
+   const question={type:'user',itemId:a.turn,text:content,images,implement:m.readOnly===false&&['build','maintain'].includes(require('./agent-plan').kind(m.text,context.previous))}
    response={type:'answer',itemId:crypto.randomUUID(),text:'',partial:true}
    a.rows.push(question,response);a.attached.splice(0,sent.length);a.dirty=false
    a.name='API · '+(a.rows[0].text||opt.label).slice(0,32)
@@ -377,7 +379,7 @@ function activate(ctx){
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
   const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
-   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?apiContext.retained(rows):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,relative,implement,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,relative,implement,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
+   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?apiContext.retained(rows):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,relative,implement,agentPlan,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,relative,implement,agentPlan,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
   return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
  function strip(){

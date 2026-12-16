@@ -66,6 +66,10 @@ class Agent{
   messages[0].content+=' Start with one concise line describing what you did and the verified effect, then give details. Never imply unverified results.'
   if(a.tools.includes('edit_project'))messages[0].content+=' You are the implementation role. When the user requests code changes, read the relevant project source and use edit_project for actual changes, not just suggestions. For review-only requests do not edit. Report saved paths and distinguish untested changes.'
   if(io.policy){
+   if(io.policy.develop&&a.tools.includes('edit_project')){
+    const plan=require('./agent-plan')
+    messages[0].content+=plan.guidance(plan.kind(environment.goal)==='build'?'build':'maintain')
+   }
    messages[0].content+=loop.guidance(a,io.policy)
    messages[0].content+=io.policy.develop?' Implementation workflow. Only the implementation role may edit. Report tests as not run unless actual test output exists. Never claim a plan is implementation.':' Read-only '+io.policy.mode+' workflow. Do not change files.'
    if(a.tools.includes('ask_decision'))messages[0].content+=' For a genuine blocking choice use ask_decision. Work on independent changes first.'
