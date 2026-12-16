@@ -758,12 +758,44 @@ function decisionCard(box,request){
  submit.onclick=()=>reply({answer:field.value.trim()})
  row.append(field,submit);box.append(row)
 }
+function codexPermission(box,r){
+ const title=r.manage?t('Codex 项目授权','Codex project permissions'):r.file?t('Codex · 允许修改文件？','Codex · Allow file changes?'):t('Codex · 允许运行命令？','Codex · Allow command?')
+ box.setAttribute('aria-label',title)
+ const body=element('div','permissionBody'),bar=element('div','permissionBar')
+ box.append(element('strong','',title),body,bar)
+ if(r.manage)body.append(element('div','permissionMode',({ask:t('当前 · 逐次确认','Ask each time'),task:t('当前 · 本次任务允许','Allowed for this task'),full:t('当前 · 项目始终允许','Always allowed for this project')})[r.mode]))
+ body.append(element('div','permissionPath',r.cwd))
+ if(r.root&&r.root!==r.cwd)body.append(element('div','permissionPath',r.root))
+ if(r.files?.length)body.append(element('pre','',r.files.join('\n')))
+ if(r.reason)body.append(element('div','permissionScope',r.reason))
+ if(r.command)body.append(element('pre','',r.command))
+ if(r.extra)body.append(element('pre','',JSON.stringify(r.extra,null,2)))
+ if(r.manage||r.remember)body.append(element('div','permissionScope',t('授权包括文件修改和命令。命令可能访问项目外的数据。始终允许对本项目所有 Codex 对话生效，可在「…」中撤销。','Allows edits and commands, which may access data outside the project. Always applies to all Codex chats here. Revoke via …')))
+ function add(label,choice,primary=false){
+  const b=element('button',primary?'primary':'',label)
+  b.onclick=()=>{
+   if(box.dataset.id!==r.id)return
+   for(const button of bar.children)button.disabled=true
+   post('inlineChoice',{id:r.id,choice})
+  }
+  bar.append(b)
+ }
+ add(r.manage?t('取消','Cancel'):t('拒绝','Deny'),'deny')
+ if(r.manage){
+  if(r.mode!=='ask')add(t('恢复逐次确认','Ask each time'),'ask',true)
+ }else{
+  add(t('仅这一次','Once'),'once',!r.remember)
+  if(r.remember)add(t('本次任务允许','Allow task'),'task',true)
+ }
+ if((r.manage||r.remember)&&r.mode!=='full')add(t('项目始终允许','Always for project'),'full',r.manage)
+}
 function renderPermission(request){
  const box=permissionCard
  if(!request){box.hidden=true;box.replaceChildren();delete box.dataset.id;return}
  if(box.dataset.id===request.id)return
  box.dataset.id=request.id;box.hidden=false;box.replaceChildren()
  box.setAttribute('aria-label',request.decision?t('协作决策','Workflow decision'):t('工作流读写权限','Workflow permissions'))
+ if(request.codex)return codexPermission(box,request)
  if(request.decision)return decisionCard(box,request)
  const write=request.before!==undefined
  const title=request.manage?t('工作流读写权限','Workflow permissions'):write?t('允许修改并保存？','Allow edit and save?'):t('允许读取源码？','Allow source read?')
@@ -829,7 +861,8 @@ function show(m){
  $('pickWorkflow').classList.toggle('chosen',!!workflow)
  document.body.classList.toggle('workflow',!!workflow)
  intent.disabled=working||submitting
- readsButton.hidden=!workflow
+ readsButton.hidden=!!service&&!workflow
+ readsButton.lastElementChild.textContent=workflow?t('工作流读写权限…','Workflow permissions…'):t('Codex 项目授权…','Codex project permissions…')
  if(workflow)draft.placeholder=t('输入团队任务，可附项目文本文件…','Team task · Attach a project text file…')
  const clip=document.querySelector('.tools [data-do=attach]')
  clip.title=workflow?t('选择一个项目文本文件，供本次协作模型按权限读取','Share one project text file for this task'):labels.attach

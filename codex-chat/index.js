@@ -503,8 +503,9 @@ function activate(ctx){
   }catch(e){show(selected());fail(selected(),e)}
   finally{initializing=false;for(const a of pending.splice(0))await run(a)}
  }
- async function approve(a,method,p){
-  const tid=a.id
+ const codexGrants=require('./codex-grants')(v,ctx.workspaceState,askInline)
+ async function approve(tab,writer,tid,method,p){
+  const a=tab()
   if(method==='item/permissions/requestApproval')return {permissions:{},scope:'turn'}
   if(method==='item/tool/requestUserInput'&&p.threadId===tid){
    const answers={}
@@ -516,25 +517,16 @@ function activate(ctx){
   }
   if(!method.startsWith('item/')||!method.endsWith('/requestApproval'))throw Error('unsupported')
   if(!['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(method)||p.threadId!==tid)return {decision:'decline'}
-  const writer=a.writer,file=method==='item/fileChange/requestApproval'
+  const file=method==='item/fileChange/requestApproval'
   if(!writer||writer.closed||writer.stopping||(!file&&!p.command)||a.turn&&p.turnId&&a.turn!==p.turnId)return {decision:'decline'}
-  const id=crypto.randomUUID()
-  writer.reviews??=new Set()
-  writer.reviews.add(id)
-  try{
-   const answer=await v.commands.executeCommand('codev.reviewOperation',{
-    id,file,name:a.name,cwd:p.cwd||a.cwd,root:p.grantRoot||'',reason:p.reason||'',command:p.command||''
-   })
-   const accepted=answer===true&&writer.reviews.has(id)&&!writer.closed&&!writer.stopping&&a.writer===writer
-   return {decision:accepted?'accept':'decline'}
-  }catch{return {decision:'decline'}}
-  finally{writer.reviews.delete(id)}
+  if(file)p={...p,files:a.rows.findLast(row=>row.itemId===p.itemId)?.files}
+  const accepted=await codexGrants.review(tab,writer,p,file)
+  return {decision:accepted?'accept':'decline'}
  }
  function cancelReviews(writer){
   if(!writer)return
   writer.stopping=true
-  for(const id of writer.reviews||[])v.commands.executeCommand('codev.cancelReview',id).catch(()=>{})
-  writer.reviews?.clear()
+  writer.cancel?.abort()
  }
  // Mirror output only. Never replay shell input or terminal control sequences.
  function terminalEvent(a,id,phase,detail,step){
@@ -679,7 +671,8 @@ function activate(ctx){
     }
     if(method==='turn/completed'&&p.turn.id===a.turn){a.completed=p.turn.status==='completed';finish(a,p.turn.error?Error(p.turn.error.message):null)}
    }
-   const writer=a.writer=new Server(notify,(k,p)=>approve(targetId===a.id?a:{...a,id:targetId},k,p))
+   const writer=a.writer=new Server(notify,(k,p)=>approve(()=>a,writer,targetId,k,p))
+   writer.project=cwd;writer.readOnly=!!m.readOnly;writer.cancel=new AbortController()
    writer.child.on('exit',()=>{if(a.writer===writer)finish(a,Error(tr('Codex 已断开','Codex disconnected')))})
    const params={cwd,approvalPolicy:'on-request',sandbox:m.readOnly?'read-only':'workspace-write'}
    if(models.some(x=>x.id===m.model))params.model=m.model
@@ -899,7 +892,11 @@ function activate(ctx){
     else if(Number.isInteger(m.index)&&m.index>=0&&m.index<pending.card.options.length)pending.finish({index:m.index})
     return
    }
-   if(pending&&pending.card.id===m.id&&['deny','once','full','ask'].includes(m.choice))pending.finish(m.choice)
+   if(pending&&pending.card.id===m.id&&(['deny','once','full','ask'].includes(m.choice)||pending.card.codex&&m.choice==='task'))pending.finish(m.choice)
+   return
+  }
+  if(m.kind==='manageReads'&&!a.workflow&&!a.provider&&!a.reviews?.size){
+   if(!await codexGrants.manage(a,a.cwd||folder()))fail(a,Error(tr('请先打开对话绑定的受信任项目','Open the trusted project bound to this chat')))
    return
   }
   if(m.kind==='manageReads'&&a.workflow&&!a.reviews?.size)return teamBusy.manageReads(a.workflow==='@auto'?a.routed:a.workflow,a.cwd,data=>askInline(a,data))
