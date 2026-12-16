@@ -12,7 +12,7 @@
 <div class="tools">
 <select hidden id="mode"><option value="agent">Agent</option><option value="ask">Ask</option></select>
 <select hidden id="model"></select>
-<button class="mode pick" id="pickMode" aria-haspopup="dialog" aria-expanded="false"><i data-i="agent"></i><span>Agent</span><i data-i="chev"></i></button>
+<button id="pickWorkflow" class="pick" data-do="chooseWorkflow"><i data-i="fork"></i><span></span></button><button class="mode pick" id="pickMode" aria-haspopup="dialog" aria-expanded="false"><i data-i="agent"></i><span>Agent</span><i data-i="chev"></i></button>
 <button class="model pick" id="pickModel" aria-haspopup="dialog" aria-expanded="false"><span>Codex</span><small></small><i data-i="chev"></i></button>
 <div id="picker" role="dialog" hidden>
 <button id="currentModel" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg><b></b><small></small><i data-i="chev"></i></button>

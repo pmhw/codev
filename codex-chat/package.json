@@ -111,10 +111,6 @@
         {
           "command": "codev.newChat",
           "group": "navigation@-100"
-        },
-        {
-          "command": "codev.toggleChat",
-          "group": "navigation@-99"
         }
       ],
       "editor/context": [

@@ -98,7 +98,7 @@ module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,ch
   const nonce=crypto.randomBytes(16).toString('hex')
   web.html=fs.readFileSync(path.join(ctx.extensionPath,'home.html'),'utf8').replaceAll('__NONCE__',nonce).replace('__CSP__',web.cspSource).replace('__LANG__',zh?'zh':'en').replaceAll('__BRAND__',web.asWebviewUri(v.Uri.joinPath(ctx.extensionUri,'brand.png')).toString())
  }
- const show=()=>panel?panel.reveal():start(v.window.createWebviewPanel('codev.start','Codev',v.ViewColumn.Active,{retainContextWhenHidden:true}))
+ const show=(background=false)=>panel?panel.reveal(undefined,background===true):start(v.window.createWebviewPanel('codev.start','Codev',{viewColumn:v.ViewColumn.Active,preserveFocus:background===true},{retainContextWhenHidden:true}))
  ctx.subscriptions.push(v.commands.registerCommand('codev.start',show),v.window.registerWebviewPanelSerializer('codev.start',{deserializeWebviewPanel:async(p,s)=>start(p,s)}))
  returnHome()
  function returnHome(){
@@ -107,7 +107,7 @@ module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,ch
   const tabs=v.window.tabGroups.all.flatMap(g=>g.tabs)
   const welcome=tabs.filter(x=>/^(Welcome|欢迎|歡迎|Willkommen|Bienvenue|Bienvenido|ようこそ|시작|Добро пожаловать|Bem-vindo)$/i.test(x.label)&&!x.input?.uri&&!x.isDirty)
   if(welcome.length)await v.window.tabGroups.close(welcome,true)
-  if(!panel&&tabs.length===welcome.length&&!v.workspace.workspaceFile)show()
+  if(!panel&&tabs.length===welcome.length&&!v.workspace.workspaceFile)show(true)
  },800)
  ctx.subscriptions.push({dispose:()=>clearTimeout(timer)})
  }

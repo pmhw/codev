@@ -92,14 +92,55 @@ main{max-width:none;padding:12px;display:flex;flex-direction:column;height:100vh
 #collaborationDialog .taskBubble{background:#314d80;border-radius:9px;padding:8px 11px;margin:10px 0 10px auto;width:fit-content;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
 #collaborationDialog #goal{max-height:130px}
 #shortcutHint{font-size:11px;overflow-wrap:anywhere}
+.graphEdges path.edgeHit{pointer-events:stroke;cursor:pointer}.graphEdges path.edgeHit:hover{stroke:#e4a3a9!important}
+
+#toolbar{margin:0;gap:8px;align-items:center}
+#toolbar button,#presets button,#presets select,#workflowCategory,#workflowName{height:31px;padding:4px 9px;border-radius:5px;font-size:12px}
+#toolbar #save{background:#b7bbfa;color:#141628;font-weight:600}
+#toolbar #save:hover{background:#ced1ff}
+#switches{margin:0 0 7px;gap:18px;flex-wrap:wrap}
+#switches button{padding:7px 0}
+#notice{margin:0 0 7px;color:var(--dim)}
+#presets{margin:0 0 9px}
+#timeline{margin:0}
+#flow{display:flex;cursor:grab;align-items:flex-start}
+#flow:active{cursor:grabbing}
+.graphPlane{flex:none;margin:auto}
+#flow .node{--tone:#aab5ff;cursor:move;border-radius:9px;padding:10px 13px;gap:4px}
+#flow .node small:first-child{font-variant-numeric:tabular-nums;font-size:11px;letter-spacing:.3px}
+#flow .node b{line-height:1.32;align-self:center;max-height:40px}
+#flow .node.focused{border-color:var(--tone);background:#23283a}
+#flow .node:hover{border-color:#8c99ba}
+#flow .node .port{cursor:crosshair}
+#flow .node .port:hover,#flow .node .port.armed,#flow.connecting .port.in{background:#aebaff;color:#131724}
+#flowHead{min-height:40px;border-bottom:1px solid #292e39}
+#zoomLevel{font-size:11px;color:#b6c5df;align-self:center;text-align:center;min-width:37px}
+#library #source{margin-top:12px}
+#library #add{margin:8px 0 2px}
+#fields .line{flex-wrap:wrap;gap:5px}
+#fields .line label{white-space:nowrap}
+#fields .tiny{padding:4px 6px}
+#studio{min-height:0}
+@media(min-width:571px) and (max-width:930px){
+ #studio{grid-template-columns:minmax(0,1fr) 234px;grid-template-rows:auto minmax(0,1fr)}
+ #library{grid-column:1/-1;padding:7px}
+ #library details[open]{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+ #library #add,#resources button{width:auto;display:inline-block;margin:0 3px;padding:4px 7px}
+ #library #source{margin:0}#flowTip{display:none}
+}
+@media(max-width:570px){main{height:auto;min-height:100vh}#studio{overflow:visible}#stage{height:360px}#toolbar{gap:5px}#switches{gap:10px}#flowTip{display:none}}
+@media(prefers-reduced-motion:no-preference){
+ #flow.connecting .armed{animation:portPulse 1.4s ease-in-out infinite}
+ @keyframes portPulse{50%{box-shadow:0 0 0 5px #aebaff30}}
+}
 </style></head><body><main>
-<header id="toolbar"><h1 id="heading"></h1><input id="workflowName" maxlength="80"><span id="project" hidden></span><span id="saveState" class="hint push"></span><button id="save"></button><button id="closeWorkflow"></button></header>
-<nav id="switches"><button id="liveTab"></button><button id="editTab"></button><span id="shortcutHint" class="hint"></span><span id="phase" role="status"></span></nav>
+<header id="toolbar"><h1 id="heading"></h1><input id="workflowName" maxlength="80"><select id="workflowCategory"></select><span id="project" hidden></span><span id="saveState" class="hint push"></span><button id="save"></button><button id="closeWorkflow"></button></header>
+<nav id="switches"><button id="liveTab"></button><button id="editTab"></button><button id="shortcutHint" aria-haspopup="dialog"></button><span id="phase" role="status"></span></nav>
 <div id="notice" role="status"></div>
-<div class="wrap" id="presets" hidden><select id="template"></select><button id="applyTemplate"></button><button id="saveTemplate"></button><button hidden id="undoTemplate"></button></div>
+<div class="wrap" id="presets" hidden><select id="template"></select><button id="saveTemplate"></button><button hidden id="undoTemplate"></button></div>
 <div id="studio">
 <aside id="library"><details open><summary id="steps"></summary><div id="agents" hidden></div><button id="add"></button><div id="resources"></div><p class="hint" id="source"></p></details></aside>
-<section id="stage"><div id="flowHead"><h2 id="flowTitle"></h2><span id="flowTip" class="hint"></span><div id="canvasTools" class="push"><button id="backward">↶</button><button id="forward">↷</button><button id="zoomOut">−</button><button id="zoomIn">+</button><button id="fit"></button><button id="layout"></button></div></div>
+<section id="stage"><div id="flowHead"><h2 id="flowTitle"></h2><span id="flowTip" class="hint"></span><div id="canvasTools" class="push"><button id="backward">↶</button><button id="forward">↷</button><button id="zoomOut">−</button><span id="zoomLevel"></span><button id="zoomIn">+</button><button id="fit"></button><button id="layout"></button></div></div>
 <div id="flow"></div><progress id="timeline" value="0" max="1"></progress>
 
 </section>
@@ -112,7 +153,7 @@ main{max-width:none;padding:12px;display:flex;flex-direction:column;height:100vh
 <div class="input" id="toolsLabel"></div><div class="wrap" id="tools"></div>
 <label><input type="checkbox" id="review"><span id="reviewLabel"></span></label>
 <details open><summary id="promptTitle"></summary>
-<label class="input">System<textarea id="system" maxlength="4000"></textarea></label>
+<label class="input">System<textarea id="system" maxlength="4000"></textarea></label><button id="optimizePrompt"></button>
 <label class="input">Input<textarea id="inputRule" maxlength="2000"></textarea></label>
 <label class="input">Output<textarea id="outputRule" maxlength="2000"></textarea></label></details>
 <details><summary id="strategyTitle"></summary>
@@ -138,4 +179,4 @@ main{max-width:none;padding:12px;display:flex;flex-direction:column;height:100vh
 <p id="apiStatus" role="status" class="hint"></p>
 <footer><button id="cancelApi"></button><button id="testApi"></button><button id="saveApi"></button></footer>
 </fieldset></dialog>
-<script nonce="__NONCE__" src="ASSET(marked.js)"></script><script nonce="__NONCE__" src="ASSET(purify.js)"></script><script nonce="__NONCE__" src="ASSET(team-ui.js)"></script></body></html>
+<script nonce="__NONCE__" src="ASSET(marked.js)"></script><script nonce="__NONCE__" src="ASSET(purify.js)"></script><script nonce="__NONCE__" src="ASSET(workflow-graph.js)"></script><script nonce="__NONCE__" src="ASSET(team-ui.js)"></script></body></html>

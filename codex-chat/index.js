@@ -156,7 +156,7 @@ function activate(ctx){
    if(content)parts.unshift({type:'text',text:content})
    const history=[]
    let remaining=images.length?0:3
-   for(const r of a.rows.filter(r=>(r.text||r.images?.length)&&['user','answer'].includes(r.type)&&!r.partial).slice(-24).reverse()){
+   for(const r of a.rows.filter(r=>r.flowAt===undefined&&(r.text||r.images?.length)&&['user','answer'].includes(r.type)&&!r.partial).slice(-24).reverse()){
     const pics=[]
     for(const img of (r.images||[]).slice(0,remaining)){
      const url=await gallery.read(img.id)
@@ -199,6 +199,115 @@ function activate(ctx){
   }
  }
 
+ const delivery=require('./deliverables')
+ const flowChat=require('./workflow-chat')
+ function workflowInfo(a){
+  if(!a.workflow)return
+  const id=a.workflow==='@auto'?a.routed:a.workflow
+  const info=teamBusy.workflows?.().find(x=>x.id===id)
+  return {name:a.workflow==='@auto'?tr('自动协作','Auto workflow')+(info?' · '+info.name:''):info?.name||a.name,members:info?.members||[]}
+ }
+ async function chooseWorkflow(a){
+  if(!teamBusy.workflows||a.busy)return
+  const options=teamBusy.workflows().map(workflow=>({label:workflow.name,description:tr(workflow.count+' 个启用角色 · 任务发送至所配置的模型',workflow.count+' enabled roles · sends the task to configured models'),workflow}))
+  const edit={label:tr('$(edit) 打开工作流编辑器','$(edit) Open workflow editor')}
+  const auto={label:tr('$(sparkle) 自动识别与交付','$(sparkle) Auto route and deliver'),description:tr('根据任务类型匹配已保存的工作流','Match saved workflows to the requested deliverable'),workflow:{id:'@auto',name:tr('自动协作','Auto workflow')}}
+  const normal={label:tr('$(comment) 返回普通对话','Return to regular chat')}
+  const pick=await v.window.showQuickPick([...(a.workflow?[normal]:[]),auto,...options,edit],{title:tr('选择协作工作流','Choose a workflow')})
+  if(!pick||a.busy||!tabs.has(a.key)||current!==a.key)return
+  if(pick===edit)return v.commands.executeCommand('codev.team')
+  if(pick===normal&&a.attached.some(x=>x.shared))return fail(a,Error(tr('请先移除协作附件','Remove the workflow attachment first')))
+  a.workflow=pick.workflow?.id
+  a.routed=undefined
+  a.error=''
+  show(a,true);save()
+ }
+ async function sendWorkflow(a,m){
+  if(a.busy||m.id!==a.id||typeof m.text!=='string'||!m.text.trim())return show(a)
+  const shared=a.attached[0]?.shared
+  if(a.attached.length&&(!shared||a.attached.length!==1))throw Error(tr('工作流支持一个项目文本文件，请移除其他附件。','Attach one project text file only.'))
+  const controller=a.apiController=new AbortController()
+  const task=m.text.trim()
+  const runId=crypto.randomUUID()
+  let node,started=false
+  a.busy=true;a.error='';show(a)
+  const flowAt=a.rows.findLast(r=>r.itemId&&r.flowAt===undefined)?.itemId||''
+  const push=(...rows)=>{for(const row of rows){row.flowAt=flowAt;a.rows.push(row)}}
+  const append=row=>{push(row);show(a)}
+  try{
+   const formats=delivery.detect(task)
+   const workflows=teamBusy.workflows()
+   let chosen=workflows.find(workflow=>workflow.id===a.workflow)
+   if(a.workflow==='@auto'){
+    const match=delivery.candidates(workflows,formats)
+    chosen=match.match
+    if(!chosen){
+     if(!match.choices.length)throw Error(tr('请先保存至少一个可用的团队工作流。','Save an enabled workflow first.'))
+     chosen=(await v.window.showQuickPick(match.choices.map(workflow=>({label:workflow.name,description:workflow.category,workflow})),{
+      title:tr('选择执行工作流 · ','Choose workflow · ')+formats.join(' / ')
+     }))?.workflow
+     if(!chosen)return
+    }
+   }
+   if(!chosen)throw Error(tr('工作流已移除，请重新选择。','Workflow missing. Select it again.'))
+   controller.signal.throwIfAborted()
+   const result=await teamBusy.runWorkflow(chosen.id,task,{shared,
+    formats,
+    cwd:a.cwd,signal:controller.signal,
+    begin(){
+     if(shared)a.attached.shift()
+     started=true;a.turn=runId;a.dirty=false
+     a.routed=chosen.id
+     push({type:'user',itemId:runId,text:task},{type:'linkedTurn',text:tr('执行计划','Delivery plan')+' · '+chosen.name+' · '+formats.join(' / ')+(shared?' · '+shared.name:'')})
+     tell('accepted',{key:a.key,id:a.id});show(a)
+    },
+    event(event){
+     if(event.type==='start'){
+      if(node){
+       if(node.state==='review')node.state='complete'
+       const sources=event.sources??[node.role]
+       push({type:'linkedTurn',text:sources.length?sources.join(' · ')+' → '+event.role:tr('独立执行','Independent')+' · '+event.role})
+      }
+      node={type:'teamOutput',position:event.index+1,total:event.total,itemId:crypto.randomUUID(),role:event.role,model:event.model,text:'',state:'running',steps:[]}
+      append(node)
+     }else if(event.type==='delta'&&node){
+      const chunk=event.text.slice(0,Math.max(0,32000-node.text.length))
+      node.text+=chunk
+      if(current===a.key)tell('delta',{key:a.key,id:node.itemId,text:chunk,type:'teamOutput'})
+     }else if(event.type==='output'&&node){
+      node.text=event.text;node.state='complete';show(a)
+     }else if(node){
+      if(event.type==='review')node.state='review'
+      if(event.type==='feedback')node.state='revision'
+      node.steps.push(event.type==='tool'?({read_project:tr('请求读取源码','Request source'),files:tr('列出项目文件','List files'),file:tr('读取共享附件','Read attachment')})[event.name]||event.name:event.type==='feedback'?event.text:({review:tr('等待人工审核','Awaiting approval'),retry:tr('正在重试','Retrying')})[event.type]||event.type)
+      show(a)
+     }
+    }
+   })
+   if(node?.state==='review')node.state='complete'
+   const final=result.steps.at(-1)?.text
+   if(final){
+    const exports=['md']
+    if(formats.includes('docx'))exports.push('docx')
+    if(formats.includes('xlsx')&&result.table)exports.push('xlsx')
+    if(formats.includes('pdf'))exports.push('html')
+    const missing=formats.includes('xlsx')&&!result.table
+    const notes=[tr('节点已完成','Nodes completed')+' '+result.steps.length]
+    if(missing)notes.push(tr('报表结构未通过校验，保留文字结果','Table validation failed. Text results are available.'))
+    if(formats.includes('pdf'))notes.push(tr('可导出打印版 HTML，再打印为 PDF','Export print-ready HTML and print to PDF'))
+    if(formats.includes('code'))notes.push(tr('代码改动与测试状态请查看执行记录','See activity for code changes and test status'))
+    append({type:'delivery',itemId:crypto.randomUUID(),text:notes.join(' · '),
+     exports,content:final.slice(0,100000),table:result.table?.slice(0,5001)})
+   }
+  }catch(e){
+   a.error=controller.signal.aborted?tr('协作已停止','Workflow stopped'):e.message
+   if(started&&node&&['running','review'].includes(node.state))node.state=controller.signal.aborted?'stopped':'failed'
+  }finally{
+   a.busy=false;a.turn=null;a.apiController=null
+   show(a);save()
+  }
+ }
+
  const make=(key,props={})=>{
   const a={details:new Map(),pendingCommands:[],key,id:null,name:tr('新对话','New chat'),cwd:folder()||'',projectId:null,rows:[],attached:[],dirty:false,external:false,busy:false,turn:null,epoch:0,error:'',...props}
   tabs.set(key,a);return a
@@ -207,18 +316,18 @@ function activate(ctx){
  const selected=()=>tabs.get(current)||home
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
-  const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,model,rows})=>({key,id,name,cwd,projectId,origin,provider,model,
-   ...(provider?{rows:rows.slice(-40).map(({type,itemId,text,partial,images,tool,state,command,code,label,ms})=>({type,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,label,ms,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
-  return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id})
+  const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
+   ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?rows:rows.filter(r=>r.flowAt!==undefined)).slice(-40).map(({type,flowAt,itemId,text,partial,images,tool,state,command,code,label,ms,role,model,position,total,steps,exports,content,table})=>({type,flowAt,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,label,ms,role,model,position,total,steps,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
+  return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
  function strip(){
-  tell('tabs',{current,tabs:[...tabs.values()].filter(a=>!a.folded||current===a.key||a.busy||a.dirty||a.attached.length||!find(a.origin)).map(a=>({key:a.key,name:a.name,cwd:a.cwd,busy:a.busy||a.external,dirty:a.dirty||a.attached.length>0,unread:a.unread}))})
+  tell('tabs',{current,tabs:[...tabs.values()].filter(a=>!a.folded||current===a.key||a.busy||a.dirty||a.attached.length||!find(a.origin)).map(a=>({key:a.key,name:a.name,workflow:a.workflow,cwd:a.cwd,busy:a.busy||a.external,dirty:a.dirty||a.attached.length>0,unread:a.unread}))})
  }
  function show(a,focus=false){
   if(!a||!tabs.has(a.key))return
   if(a.key===current){
    a.unread=false
-   tell('session',{key:a.key,provider:a.provider,id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
+   tell('session',{key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
   }
   strip()
  }
@@ -293,6 +402,7 @@ function activate(ctx){
    const hash=JSON.stringify(data)
    if(force||hash!==a.last){
     const changed=data.name!==a.name||data.cwd!==a.cwd
+    data.rows=flowChat.merge(data.rows,a.rows)
     Object.assign(a,data,{last:hash});gallery.prune(tabs);show(a);if(changed)save()
    }
   }finally{if(token===a.epoch)a.loading=false}
@@ -317,7 +427,7 @@ function activate(ctx){
   if(!row){if(manual)select(home);return}
   const existing=find(row.id)
   if(existing){if(manual)select(existing);return refresh(existing,true)}
-  if(home.dirty||home.attached.length||home.busy||!id){
+  if(home.dirty||home.attached.length||home.busy||!id||(!home.id&&home.rows.some(r=>r.flowAt!==undefined))){
    if(manual)await openExisting(row)
    return
   }
@@ -332,7 +442,7 @@ function activate(ctx){
    const saved=ctx.workspaceState?.get('codev.tabs.v1')
    if(saved&&tabs.size===1){
     sequence=saved.sequence||0
-    for(const a of saved.extra||[])if(a.key!=='home'&&!find(a.id)&&(local(a)||!a.id&&!a.cwd&&!folder()))make(a.key,a)
+    for(const a of saved.extra||[])if(a.key!=='home'&&!find(a.id)&&(local(a)||!a.id&&!a.cwd&&!folder()))make(a.key,{...a,rows:(a.rows||[]).map(row=>a.workflow&&!a.id&&!a.provider?{...row,flowAt:row.flowAt||''}:row)})
     for(const tab of tabs.values())if(tab.provider)for(const row of tab.rows)if(row.images)row.images=row.images.map(restorePicture).filter(Boolean)
     if(tabs.has(saved.current))current=saved.current
    }
@@ -341,7 +451,8 @@ function activate(ctx){
    lastRoute=route;const hit=list.find(x=>x.id===saved?.homeId&&!find(x.id))||list.find(x=>x.id===route&&!find(x.id))||list.find(x=>!find(x.id))
    if(hit&&!home.id)Object.assign(home,hit)
    if(!home.id)Object.assign(home,newBinding(home))
-   for(const a of tabs.values())if(!a.id&&!a.provider&&!a.projectId)Object.assign(a,newBinding(a))
+   for(const a of tabs.values())if(!a.id&&!a.provider&&!a.workflow&&!a.projectId)Object.assign(a,newBinding(a))
+   if(saved&&saved.homeId===home.id&&saved.homeCwd===home.cwd){home.workflow=saved.homeWorkflow;home.rows=saved.homeRows||[]}
    if(selected().id&&!selected().busy)await refresh(selected(),true)
    show(selected());save()
   }catch(e){show(selected());fail(selected(),e)}
@@ -575,7 +686,7 @@ function activate(ctx){
    writer.ownedId=targetId=init.thread.id
    if(!branch){
     a.id=targetId;a.cwd=cwd
-    if(!fresh&&init.thread.turns?.length){a.rows=transcript(init.thread,gallery,a.details);a.last=''}
+    if(!fresh&&init.thread.turns?.length){a.rows=flowChat.merge(transcript(init.thread,gallery,a.details),a.rows);a.last=''}
    }
    if(fresh){a.name=m.text.trim().split('\n')[0].slice(0,42)||tr('图片对话','Image chat');save()}
    if(fresh&&a.projectId&&init.thread.projectId!==a.projectId)await writer.request('thread/metadata/update',{threadId:a.id,projectId:a.projectId})
@@ -619,8 +730,12 @@ function activate(ctx){
   }catch(e){finish(a,/already has an active writer/i.test(e.message)?Error(tr('对话被其他窗口占用，草稿已保留。请稍后重试。','Chat in use. Draft kept. Try again shortly.')):e)}
  }
  async function action(m){
+  if(m.kind==='chatPalette'){
+   if(['violet','jade','apricot','classic'].includes(m.value))await ctx.globalState.update('codev.chatPalette',m.value)
+   return
+  }
   if(m.kind==='ready'){
-   ready=true;publishModels()
+   ready=true;tell('chatPalette',{value:ctx.globalState.get('codev.chatPalette','violet')});publishModels()
    get('model/list',{limit:100}).then(r=>{models=r.data.filter(x=>!x.hidden).map(x=>({id:x.model,label:x.displayName,levels:(x.supportedReasoningEfforts||[]).map(i=>i.reasoningEffort),standard:x.defaultReasoningEffort}));publishModels()}).catch(e=>{if(!apiModels().length)fail(home,e)})
    await init();return
   }
@@ -647,9 +762,9 @@ function activate(ctx){
    const a=tabs.get(m.key)
    if(!a||a===home)return
    if(a.busy){v.window.showInformationMessage(tr('请先停止此标签中的任务。','Stop this task before closing its tab.'));return}
-   if(a.provider&&a.rows.length){
+   if((a.provider||a.workflow)&&a.rows.length){
     const yes=tr('关闭并移除','Close and remove')
-    if(await dialog.confirm(tr('关闭后将移除此本地 API 对话及草稿。','Closing removes this local API chat and draft.'),{},yes)!==yes)return
+    if(await dialog.confirm(tr('关闭后将移除此本地对话及草稿。','Closing removes this local chat and draft.'),{},yes)!==yes)return
    }else if(a.dirty||a.attached.length){
     const discard=tr('放弃草稿','Discard')
     if(await dialog.confirm(tr('关闭标签并放弃未发送的内容？','Discard this draft?'),{detail:a.name},discard)!==discard)return
@@ -671,7 +786,7 @@ function activate(ctx){
    await send(next,{...m,id:null});return
   }
   if(m.kind==='new'){
-   const next=make(crypto.randomUUID(),{...newBinding(a),name:tr('新对话 ','New chat ')+(++sequence),model:a.model,provider:a.provider})
+   const next=make(crypto.randomUUID(),{...newBinding(a),name:tr('新对话 ','New chat ')+(++sequence),model:a.model,provider:a.provider,workflow:a.workflow})
    select(next);return
   }
   if(m.kind==='bound'){
@@ -694,7 +809,31 @@ function activate(ctx){
   if(m.key&&m.key!==current)return
   if(m.kind==='refreshModels')return publishModels(false)
   if(m.kind==='switchService')return switchService(a,m)
+  if(m.kind==='exportDelivery'){
+   const row=a.rows.find(r=>r.type==='delivery'&&r.itemId===m.itemId)
+   const ext=m.format
+   if(!row||!row.exports.includes(ext))return
+   const file=await v.window.showSaveDialog({
+    defaultUri:a.cwd?v.Uri.file(path.join(a.cwd,'codev-result.'+ext)):undefined,
+    filters:{[ext.toUpperCase()]:[ext]}
+   })
+   if(!file)return
+   const office=require('./office-files')
+   let bytes
+   if(ext==='xlsx')bytes=office.workbook(row.table)
+   else if(ext==='docx')bytes=office.word(row.content)
+   else if(ext==='html'){
+    const escaped=row.content.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c])
+    bytes=Buffer.from('<!doctype html><html lang="zh"><meta charset="utf-8"><title>Codev</title><style>body{max-width:48rem;margin:3rem auto;padding:1rem;font:16px/1.65 system-ui}pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}@media print{body{margin:0}}</style><pre>'+escaped+'</pre></html>')
+   }else bytes=Buffer.from(row.content)
+   await v.workspace.fs.writeFile(file,bytes)
+   v.window.showInformationMessage(tr('交付文件已保存','Deliverable saved')+' · '+path.basename(file.fsPath))
+   return
+  }
+  if(m.kind==='workflowInfo')return tell('workflowInfo',{key:a.key,info:workflowInfo(a)})
+  if(m.kind==='chooseWorkflow')return chooseWorkflow(a)
   if(m.kind==='send'){
+   if(a.workflow)return sendWorkflow(a,m)
    if(a.provider)return providerSend(a,m)
    if(m.model?.startsWith('api:'))throw Error(tr('请重新选择第三方模型','Reselect the API model'))
    return send(a,m)
@@ -738,6 +877,14 @@ function activate(ctx){
    const name=path.basename(e.document.fileName)+':'+(e.selection.start.line+1)
    attached.push({name,input:{type:'text',text:name+'\n'+e.document.getText(e.selection),text_elements:[]}})
   }
+  if(m.kind==='attach'&&a.workflow){
+   if(a.busy)return
+   const [uri]=await v.window.showOpenDialog({defaultUri:a.cwd?v.Uri.file(a.cwd):undefined,canSelectMany:false,canSelectFiles:true,canSelectFolders:false,openLabel:tr('本次协作共享','Share for this task')})||[]
+   if(!uri)return
+   const shared=await require('./team-file').snapshot(v.workspace,a.cwd,uri)
+   if(!a.busy&&tabs.has(a.key)){a.attached=[{name:shared.name,shared,input:{type:'text'}}];present(a)}
+   return
+  }
   if(m.kind==='attach'){
    const files=await v.window.showOpenDialog({canSelectMany:true,canSelectFolders:false})
    for(const f of files||[]){
@@ -764,6 +911,7 @@ function activate(ctx){
  }}
  ctx.subscriptions.push(v.window.registerWebviewViewProvider('codev.dialog',provider,{webviewOptions:{retainContextWhenHidden:true}}))
  const focus=()=>v.commands.executeCommand('codev.dialog.focus')
+ ctx.subscriptions.push(v.commands.registerCommand('codev.chooseWorkflow',async()=>{await focus();if(ready)return chooseWorkflow(selected());pending.push({kind:'chooseWorkflow'})}))
  ctx.subscriptions.push(v.commands.registerCommand('codev.teamApi',()=>v.commands.executeCommand('codev.openApiWindow')))
  ctx.subscriptions.push(v.commands.registerCommand('codev.providerRequest',async m=>{
   if(!['apiList','apiTest','apiSave','apiDetect','apiViewKey'].includes(m?.kind))return {error:'Invalid request'}
@@ -812,7 +960,7 @@ function activate(ctx){
   const a=selected()
   try{
    const route=a===home&&auto()?active():null
-   if(route&&route!==a.id&&route!==lastRoute&&!a.busy&&!a.dirty&&!a.attached.length&&!find(route))await sync(false,route)
+   if(!a.workflow&&(!a.rows.some(r=>r.flowAt!==undefined)||a.id)&&route&&route!==a.id&&route!==lastRoute&&!a.busy&&!a.dirty&&!a.attached.length&&!find(route))await sync(false,route)
    else await refresh(a)
   }catch(e){if(!reader||reader.closed)fail(a,e)}
  },600)

@@ -91,7 +91,16 @@ textarea::placeholder{color:#879aba;opacity:1}
 #send{background:#accdff;color:#111d32;border-radius:50%;margin-left:2px;width:28px;height:28px;flex:none}
 #send:disabled{background:#2b3952;color:#92a4c2}
 #send:not(:disabled):hover{background:#d7e7ff}
-#send.working{background:#ffbfab}
+#send.working{position:relative;background:#25334d;color:#c7dafe;box-shadow:inset 0 0 0 1px #526b96}
+#send.working svg{fill:currentColor;stroke:none;width:17px;height:17px}
+#send.working::after{content:"";position:absolute;inset:0;border:1.5px solid transparent;border-top-color:#a7caff;border-right-color:#839ee8;border-radius:50%;pointer-events:none}
+#send.working:not(:disabled):hover{background:#422c39;color:#ffb6b9;box-shadow:inset 0 0 0 1px #965362}
+#send.working:hover::after{display:none}
+#send:active:not(:disabled){transform:scale(.94)}
+@media(prefers-reduced-motion:no-preference){
+ #send.working::after{animation:codevSpin 2.2s linear infinite}
+ @keyframes codevSpin{to{transform:rotate(360deg)}}
+}
 #send svg{stroke-width:2.2}
 #files{display:flex;flex-wrap:wrap;gap:4px;max-height:66px;overflow:auto}
 #files button{background:#25324a;padding:3px 8px;font-size:12px;max-width:100%;overflow:hidden;margin-bottom:5px}
@@ -287,3 +296,136 @@ button.thumbnail,.user button.thumbnail,#files button.thumbnail{display:block;ov
 .pictureTools{position:absolute;right:5px;top:5px;display:flex;padding:2px;gap:2px;background:#0a1222e8;border-radius:8px;opacity:.72}
 .pictureCard:hover .pictureTools,.pictureTools:focus-within{opacity:1}
 .pictureTools button{color:#e1eafb}
+
+#pickWorkflow{max-width:min(55%,220px);min-width:28px;padding:0 7px;gap:4px}
+#pickWorkflow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pickWorkflow.chosen{background:#293753;color:#c7d8ff}
+.teamOutput{max-width:760px;margin:0 auto 12px;padding:10px 12px;border:1px solid #353e52;border-radius:10px;background:#191f2c;overflow-wrap:anywhere}
+.teamOutputMeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#c8d7f3}
+.teamOutputMeta small,.teamOutputMeta span,.teamOutputSteps{font-size:11px;color:#a2afc7}
+.teamOutputMeta span{margin-left:auto}
+.teamOutputSteps{margin:7px 0}
+
+.deliveryActions{display:flex;flex-wrap:wrap;gap:6px}
+.deliveryActions button{background:#28374d;color:#dce6fb;padding:0 9px}
+
+/* Team handoffs and delivery */
+.workflow #title{display:flex;gap:8px;align-items:center;padding-block:5px;border-bottom:1px solid #232d40}
+.runName{overflow:hidden;text-overflow:ellipsis}
+.runTrack{margin-left:auto;display:flex;max-width:56%;overflow-x:auto;scrollbar-width:thin}
+.runTrack .runPoint{padding:0 2px;width:22px;min-width:13px;height:22px;flex:1 0 auto}
+.runPoint:before{content:"";display:block;width:100%;height:4px;border-radius:4px;background:#8592a8}
+.runPoint[data-state=complete]:before{background:#71c6ae}
+.runPoint[data-state=running]:before{background:#99bbff}
+.runPoint[data-state=review]:before,.runPoint[data-state=revision]:before{background:#edbd79}
+.runPoint[data-state=failed]:before{background:#ed9094}
+.runCount{font-variant-numeric:tabular-nums}
+.teamOutput:focus{outline:1px solid #99bbff;outline-offset:-1px}
+@media(max-width:295px){.top .agents i{display:inline-flex}}
+.workflow [data-do=context]{display:none}
+.workflow .tools [data-do=attach]{margin-left:auto}
+.workflow .tools [data-do=attach]:disabled{opacity:.45}
+.workflow #pickWorkflow{max-width:calc(100% - 76px)}
+.workflow .transfer{border:0;padding:0;margin:9px auto;color:#9daed0;justify-content:flex-start;flex-wrap:nowrap;overflow-wrap:anywhere}
+.workflow .transfer:before{content:"";width:10px;height:9px;border-left:1px solid #7183aa;border-bottom:1px solid #7183aa;border-radius:0 0 0 5px;margin:0 3px 4px 11px;flex:none}
+.workflow .teamOutput{background:#171e2b;border-color:#2c374a;margin-bottom:8px;position:relative}
+.teamOutputMeta{gap:4px 7px;line-height:1.5}
+.teamOutputMeta .ordinal{font:11px Consolas,monospace;color:#b7c4f0;background:#28334c;border-radius:5px;padding:3px 5px}
+.teamOutputMeta small{order:5;flex-basis:100%;line-height:1.25}
+.teamOutputMeta button{height:21px;width:21px}
+.teamOutputMeta span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.teamOutputMeta span:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.teamOutput[data-state=complete] .teamOutputMeta span,.delivery>strong{color:#84dbc2}
+.teamOutput[data-state=review] .teamOutputMeta span,.teamOutput[data-state=revision] .teamOutputMeta span{color:#f3c382}
+.teamOutput[data-state=failed] .teamOutputMeta span{color:#ffa7a8}
+.teamOutput[data-state=running]{border-color:#526891;background:#192336}
+.teamOutput[data-state=running] .teamOutputMeta span{color:#a7c9ff}
+.teamOutputSteps summary{cursor:pointer;width:fit-content}
+.teamOutputSteps summary:hover{color:#d7e5ff}
+.teamOutput .prose{margin:8px 0 0}
+.teamOutput .prose>:last-child{margin-bottom:0}
+.delivery>p{margin:4px 0 10px;color:#a8b9d4;font-size:12px}
+.deliveryActions button{border:1px solid #3c4d69;border-radius:6px;font-size:12px;height:30px;background:#222e43}
+.deliveryActions button:before{content:"↓";padding-right:5px;color:#aac7ff}
+.deliveryActions button:hover{background:#334767}
+@media(prefers-reduced-motion:no-preference){
+ .teamOutput[data-state=running]:after{content:"";position:absolute;bottom:-1px;left:4%;width:92%;height:2px;background:linear-gradient(90deg,transparent,#9cbfff,transparent) no-repeat;background-size:36% 100%;animation:workSweep 2.4s linear infinite}
+ .teamOutput[data-state=running] .teamOutputMeta span:before{animation:workBeat 1.5s ease-in-out infinite}
+ @keyframes workSweep{from{background-position:-60% 0}to{background-position:160% 0}}
+ @keyframes workBeat{50%{opacity:.38;transform:scale(.8)}}
+}
+
+/* Workflow switcher and model roster */
+#pickWorkflow{border-radius:8px;gap:6px;height:29px}
+#pickWorkflow.chosen{background:#232e45;box-shadow:inset 0 0 0 1px #384766;color:#d6e3ff}
+#pickWorkflow.chosen:disabled{opacity:1}
+#pickWorkflow.chosen:after{content:"";width:5px;height:5px;border:solid #a7bbdf;border-width:0 1.4px 1.4px 0;transform:translateY(-1px) rotate(45deg);margin:0 3px;flex:none}
+#pickWorkflow i svg{stroke:#aec6ff;stroke-width:1.7}
+#pickWorkflow:not(:disabled):hover{background:#303e5c}
+.flowTip{display:none;position:absolute;left:0;bottom:44px;z-index:35;max-height:min(48vh,360px);overflow:auto;width:min(100%,330px);background:#1a2130;border:1px solid #38445c;box-shadow:0 10px 28px #05091166;border-radius:11px;padding:12px;color:#d8e3fa;font-size:12px;overflow-wrap:anywhere}
+.flowTip strong{display:block;margin-bottom:5px;font-size:13px}
+.flowMember{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) auto;align-items:center;gap:7px;padding:7px 0;border-top:1px solid #303949}
+.flowMember:last-child{padding-bottom:0}
+.flowMember span,.flowTip>span{color:#aebcd6}
+.flowMember b{font-weight:500}
+.flowMember small{font-size:10px;padding:1px 5px;border-radius:4px;background:#293653;color:#bdcfff}
+#pickWorkflow:hover~.flowTip,#pickWorkflow:focus-visible~.flowTip,.flowTip:hover{display:block}
+
+/* Chat palettes. Keep the original colors available as Classic. */
+.palette-violet{--base:#15151a;--card:#1f1f27;--accent:#b9a6ff;--edge:#34333f;--secondary:#8bdccb}
+.palette-jade{--base:#101818;--card:#1a2525;--accent:#71e1c4;--edge:#30413f;--secondary:#a6caff}
+.palette-apricot{--base:#1a1717;--card:#252121;--accent:#ffb48e;--edge:#403636;--secondary:#c6b4ff}
+.palette-classic{--base:#101521;--card:#202b40;--accent:#a8c9ff;--secondary:#84dbc2}
+#menu{max-height:calc(100vh - 86px);max-width:calc(100vw - 20px);overflow:auto;z-index:40}
+#menu .paletteTitle{margin:5px 5px 3px;padding:8px 6px 2px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+#menu .swatches{display:flex;gap:3px}
+#menu .swatches i{width:13px;height:13px;border-radius:4px;background:var(--base);border:1px solid #ffffff24}
+#menu .swatches i:nth-child(2){background:var(--card)}
+#menu .swatches i:nth-child(3){background:var(--accent)}
+#menu .swatches i:nth-child(4){background:var(--secondary)}
+#menu button[aria-pressed=true]:after{content:"✓";color:var(--accent);margin-left:auto}
+#menu button[data-palette]{min-width:176px}
+body.tinted{
+ --bg:var(--base);--panel:var(--card);--line:var(--edge);--border:var(--edge);
+ --surface:color-mix(in srgb,var(--base),black 17%);
+ --ink:#e8e7ec;--muted:#b1b1be;--quiet:#9c9ba9;--blue:var(--accent);--gold:var(--accent);
+ --wash:color-mix(in srgb,var(--accent) 11%,var(--card));
+ --outline:color-mix(in srgb,var(--accent) 26%,var(--edge));
+ --hover:color-mix(in srgb,var(--accent) 16%,var(--card));
+ --subtle:color-mix(in srgb,var(--accent) 4%,var(--card));
+}
+body.tinted *{scrollbar-color:var(--outline) transparent}
+.tinted .top,.tinted .rail,.tinted .userText.prose :not(pre)>code{background:var(--surface);border-color:var(--edge)}
+.tinted .brand,.tinted .tab.current .name,.tinted .user,.tinted .teamOutputMeta,.tinted .prose strong{color:var(--ink)}
+.tinted .top .agents,.tinted .tools .mode,.tinted .tools .model,.tinted #review,.tinted .deliveryActions button{background:var(--subtle);border-color:var(--edge);color:var(--ink)}
+.tinted button:not(:disabled):hover,.tinted .tools .pick[aria-expanded=true],.tinted #pickWorkflow:not(:disabled):hover{background:var(--hover);color:var(--ink)}
+.tinted .userText,.tinted #pickWorkflow.chosen,.tinted .teamOutputMeta .ordinal,.tinted .flowMember small,.tinted .attachment:not(.photo){background:var(--wash);border-color:var(--outline);color:var(--ink)}
+.tinted #pickWorkflow.chosen{box-shadow:inset 0 0 0 1px var(--outline);color:var(--accent)}
+.tinted #pickWorkflow i svg{stroke:var(--accent)}
+.tinted #pickWorkflow.chosen:after{border-color:currentColor}
+.tinted .teamOutput,.tinted #picker,.tinted #menu,.tinted .flowTip,.tinted #composer{background:var(--card);border-color:var(--edge)}
+.tinted #menu,.tinted .flowTip{border-color:color-mix(in srgb,var(--edge),white 9%);box-shadow:0 10px 32px #0006}
+.tinted .flowMember,.tinted #title{border-color:var(--edge)}
+.tinted .flowMember span,.tinted .teamOutputMeta small,.tinted .teamOutputSteps,.tinted .transfer,.tinted .delivery>p,.tinted .flowTip>span{color:var(--muted)}
+.tinted .flowMember small,.tinted .teamOutputMeta .ordinal,.tinted .deliveryActions button:before,.tinted .teamOutput[data-state=running] .teamOutputMeta span{color:var(--accent)}
+.tinted .flowMember small.native{background:color-mix(in srgb,var(--secondary) 10%,var(--card));color:var(--secondary)}
+.tinted .teamOutput[data-state=running]{background:var(--subtle);border-color:var(--outline)}
+.tinted .teamOutput[data-state=running]:after{background-image:linear-gradient(90deg,transparent,var(--accent),transparent)}
+.tinted .runPoint[data-state=running]:before{background:var(--accent)}
+.tinted #composer:focus-within{border-color:color-mix(in srgb,var(--accent) 65%,var(--edge));box-shadow:0 0 0 2px var(--wash)}
+.tinted #draft{color:var(--ink)!important;caret-color:var(--accent)}
+.tinted #draft::placeholder{color:var(--quiet)}
+.tinted #send{background:var(--accent);color:var(--base)}
+.tinted #send:disabled{background:var(--edge);color:var(--muted)}
+.tinted #send:not(:disabled):hover{background:color-mix(in srgb,var(--accent),white 25%);color:var(--base)}
+.tinted #send.working{color:var(--accent);background:var(--wash);box-shadow:inset 0 0 0 1px var(--outline)}
+.tinted #send.working:after{border-top-color:var(--accent);border-right-color:var(--accent)}
+.tinted #send.working:hover{background:#462833;color:#ffb2bd}
+.tinted.palette-jade .teamOutput[data-state=running] .teamOutputMeta span{color:var(--secondary)}
+.tinted.palette-jade .runPoint[data-state=running]:before{background:var(--secondary)}
+.tinted.palette-jade .teamOutput[data-state=running]:after{background-image:linear-gradient(90deg,transparent,var(--secondary),transparent)}
+.tinted .flowMember b,.tinted .userText.prose,.tinted .prose,.tinted .rail button{color:var(--ink)}
+.tinted .prose a,.tinted .tools .pick small,.tinted #currentModel small{color:var(--accent)}
+.tinted .prose pre,.tinted .prose :not(pre)>code,.tinted .codeTitle{background:var(--surface);border-color:var(--edge)}
+.tinted #choices .option[aria-selected=true]{background:var(--wash);color:var(--accent)}
+.tinted button:focus-visible{outline-color:var(--accent)}

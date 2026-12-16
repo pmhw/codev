@@ -132,9 +132,64 @@ test('Workflow retries model failure and obeys node context policy',async t=>{
  ],{},'Build a report','old memory',{...io(),event:e=>events.push(e),checkpoint:async()=>{checkpoints++}})
  assert.deepEqual(calls.map(c=>c.model),['first','first','second'])
  assert(events.some(e=>e.type==='retry'))
+ assert.deepEqual(events.filter(e=>e.type==='start').map(e=>e.sources),[[],[]])
  assert.match(calls[0].messages[0].content,/Use plain language/)
  assert.match(calls[2].messages[0].content,/Return Markdown/)
  assert.doesNotMatch(calls[2].messages[1].content,/first result|old memory/)
  assert.equal(steps[1].text,'second result')
  assert.equal(checkpoints,4)
 })
+test('Explicit graph delivers only ancestor outputs and joins multiple inputs',async t=>{
+ const {base,calls}=await server(t,d=>({content:d.model+' result'}))
+ const nodes=[
+  {...agent(base,'join'),after:['left','right']},
+  {...agent(base,'left'),after:['root']},
+  {...agent(base,'independent'),after:[]},
+  {...agent(base,'root'),after:[]},
+  {...agent(base,'right'),after:['root']}
+ ]
+ const starts=[]
+ const steps=await execute(nodes,{},'task',null,{...io(),event:e=>{if(e.type==='start')starts.push(e)}})
+ assert.equal(steps.at(-1).id,'join')
+ const context=name=>JSON.parse(calls.find(x=>x.model===name).messages[1].content).team.map(x=>x.role)
+ for(const start of starts)assert.deepEqual(start.sources,context(start.model))
+ assert.deepEqual(context('left'),['root'])
+ assert.deepEqual(context('right'),['root'])
+ assert.deepEqual(context('join'),['root','left','right'])
+ nodes[3].after=['join']
+ await assert.rejects(execute(nodes,{},'task',null,io()),/cycle/)
+ assert.equal(calls.length,5)
+})
+test('Workflow source reads are scoped, reviewed once and visible in real API tool messages',async t=>{
+ const flow=require('../codex-chat/workflow-chat')
+ const {base,calls}=await server(t,d=>{
+  if(d.messages.length>2)return {content:'inspected'}
+  const result=request('read_project')
+  result.tool_calls[0].function.arguments=JSON.stringify({path:'teams.test.cjs'})
+  return result
+ })
+ const agents=[agent(base,'one',['files']),agent(base,'two',['files'])].map(a=>({...a,enabled:true}))
+ const tools={files:{spec:{description:'list'},run:()=> 'teams.test.cjs'}}
+ const events=[],ws={isTrusted:true}
+ let approvals=0
+ flow.projectTools({tools,agents,root:__dirname,ws,event:e=>events.push(e),approve:()=>{approvals++;return true}})
+ await execute(agents,tools,'inspect',null,{...io(),project:'Fixture'})
+ assert.equal(approvals,1)
+ assert.equal(JSON.parse(calls[0].messages[1].content).projectFiles,'teams.test.cjs')
+ assert.match(calls[1].messages.at(-1).content,/Three roles, tools/)
+ assert.equal(events[0].name,'✓ teams.test.cjs')
+ const read=p=>tools.read_project.run({path:p},io().signal)
+ assert.match(await read('../codex-chat/index.js'),/Restricted/)
+ assert.match(await read('.env.js'),/Restricted/)
+ ws.isTrusted=false
+ assert.match(await read('teams.test.cjs'),/Restricted/)
+})
+test('Workflow local turns survive refresh and roster excludes disabled roles and credentials',()=>{
+ const {merge,describe}=require('../codex-chat/workflow-chat')
+ const chat=[{itemId:'one'},{itemId:'two'}],local={flowAt:'one',text:'local'}
+ assert.deepEqual(merge(chat,[chat[0],local]),[chat[0],local,chat[1]])
+ const info=describe({agents:[{role:'a',enabled:true,model:'model',secret:'private'},{role:'hidden',enabled:false}]})
+ assert.deepEqual(info.members,[{role:'a',model:'model',source:'API'}])
+})
+
+

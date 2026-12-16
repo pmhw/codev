@@ -1,0 +1,68 @@
+// Browser regression check. Requires Chrome and playwright-core. Run with node tests/chat-focus.cjs.
+process.chdir(require('node:path').join(__dirname,'../codex-chat'))
+const fs=require('fs'),{chromium}=require('playwright-core'),assert=require('assert/strict')
+;(async()=>{
+const models=[{id:"demo",label:"Demo",levels:[]}]
+const b=await chromium.launch({channel:'chrome',headless:true})
+const p=await b.newPage({viewport:{width:368,height:690}})
+p.setDefaultTimeout(3000)
+const errors=[]
+p.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+const html=fs.readFileSync('chat.html','utf8').replace(/<meta http-equiv=.*?>/,'').replaceAll('__LANG__','zh').replace(/ASSET\((.*?)\)/g,'$1')
+await p.route('https://test.local/*',r=>{let f=r.request().url().split('/').pop();return f?r.fulfill({path:f}):r.fulfill({body:html,contentType:'text/html'})})
+await p.addInitScript(()=>{window.sent=[];window.acquireVsCodeApi=()=>({getState:()=>({}),setState:()=>{},postMessage:m=>window.sent.push(m)})})
+await p.goto('https://test.local/')
+const post=m=>p.evaluate(m=>window.dispatchEvent(new MessageEvent('message',{data:m})),m)
+const text='Markdown'
+const msg={kind:'session',key:'home',id:'abc',cwd:'F:/code/Codev',name:'Codev',rows:[{type:'user',text}],attached:[]}
+await post({kind:'models',models});await post(msg)
+await p.click('#pickWorkflow')
+assert(await p.evaluate(()=>sent.some(m=>m.kind==='chooseWorkflow')))
+await post({...msg,key:'wf',name:'设计流程',workflow:'design',id:null,working:false,rows:[]})
+assert(await p.locator('#pickModel').isHidden())
+const d=p.locator('#draft'),cdp=await p.context().newCDPSession(p)
+const wf={...msg,key:'wf',name:'设计流程',workflow:'design',id:null,working:false,rows:[]}
+await d.click()
+await p.evaluate(()=>{window.events=[];for(const k of ['compositionstart','compositionend','blur','focus','change'])document.querySelector('#draft').addEventListener(k,e=>events.push(k))})
+const ime=text=>cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length})
+await p.keyboard.insertText('云更新面板')
+for(const text of ['k','ka','kai']){await ime(text);await post(wf)}
+await cdp.send('Input.insertText',{text:'开'})
+assert.deepEqual(await p.evaluate(()=>events),['compositionstart','compositionend']);await p.keyboard.press('ArrowLeft')
+await p.keyboard.type('abc')
+await post(wf)
+assert.equal(await d.inputValue(),'云更新面板abc开');await p.click('#send');assert(await d.evaluate(e=>e===document.activeElement))
+await post({kind:'accepted',key:'wf'})
+await post({...wf,working:true})
+assert.equal(await d.inputValue(),'');await d.click();await p.keyboard.insertText('新任务')
+await post({...wf,working:false,submitting:true})
+await post(wf)
+await d.click()
+await ime('shi')
+await d.dispatchEvent('keydown',{key:'Enter',keyCode:229,bubbles:true})
+assert.equal(await p.evaluate(()=>sent.filter(m=>m.kind==='send').length),1)
+await cdp.send('Input.insertText',{text:'试'})
+await p.keyboard.press('Enter')
+await post({...wf,submitting:true})
+assert.equal(await d.evaluate(e=>e.readOnly),false)
+await d.fill('下一条')
+await ime('xin')
+await post({kind:'accepted',key:'wf'})
+await post({...wf,working:true})
+await cdp.send('Input.insertText',{text:'信息'})
+assert.equal(await d.inputValue(),'下一条信息')
+await d.evaluate(e=>e.setSelectionRange(1,3))
+for(let i=0;i<25;i++){
+ await post({...wf,working:true,rows:[{type:'teamOutput',itemId:'test',state:'running',steps:[],role:'开发工程师',text:'测试'+i}]})
+ await post({kind:'delta',key:'wf',id:'test',text:'追加'})
+}
+assert.deepEqual(await d.evaluate(e=>[e===document.activeElement,e.selectionStart,e.selectionEnd]),[true,1,3])
+await p.locator('[data-do=settings]').focus()
+await post(wf)
+assert(await p.locator('[data-do=settings]').evaluate(e=>e===document.activeElement))
+assert.deepEqual(errors,[])
+console.log('PASS: IME, send, delayed acknowledgement, 25 refreshes, selection and intentional focus change')
+await b.close()
+})().catch(e=>{console.error(e);process.exit(1)})
+
+

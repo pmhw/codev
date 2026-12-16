@@ -56,10 +56,10 @@ $('choose').onchange=()=>{
 }
 const make=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e}
 const message=(text,error=false)=>{$('notice').textContent=text;$('notice').className=error?'error':''}
-const changed=(record=true)=>{if(record)checkpoint();resetFlow();dirty=true;$('saveState').textContent=t('未保存','Unsaved');api.postMessage({kind:'dirty',agents,name:$('workflowName').value});message(t('尚未保存 · 运行时自动保存配置','Unsaved · saved when running'))}
+const changed=(record=true)=>{if(record)checkpoint();resetFlow();dirty=true;$('saveState').textContent=t('未保存','Unsaved');api.postMessage({kind:'dirty',agents,name:$('workflowName').value,category:$('workflowCategory').value});message(t('命名并保存后，即可在对话中选择此工作流。','Name and save this workflow to use it in chat.'))}
 function lock(value){
  busy=value
- for(const id of ['template','applyTemplate','saveTemplate','undoTemplate','editTab','apiFields','fields','add','run','save','clear','history','goal','memory'])$(id).disabled=value
+ for(const id of ['template','saveTemplate','undoTemplate','optimizePrompt','editTab','apiFields','fields','add','run','save','clear','history','goal','memory'])$(id).disabled=value
  $('fields').disabled=value||!editing
  $('stop').hidden=!value||!running
  renderFlow()
@@ -67,7 +67,7 @@ function lock(value){
 function request(kind){
  if(busy)return
  lock(true);$('stop').hidden=!['test','run'].includes(kind);message(kind==='test'?t('正在测试接口…','Testing API…'):t('等待处理…','Working…'))
- api.postMessage({kind,agents,id:agents[index]?.id,name:$('workflowName').value,goal:$('goal').value,memory:$('memory').checked})
+ api.postMessage({kind,agents,id:agents[index]?.id,name:$('workflowName').value,category:$('workflowCategory').value,goal:$('goal').value,memory:$('memory').checked})
 }
 function list(){
  renderFlow()
@@ -113,11 +113,19 @@ $('stop').onclick=()=>api.postMessage({kind:'stop'})
 $('pause').onclick=()=>api.postMessage({kind:'pause'})
 $('goal').oninput=()=>api.postMessage({kind:'draft',value:!!$('goal').value})
 for(const k of ['up','down','copy','add','remove'])$(k).onclick=()=>{
- if(k==='remove'){agents.splice(index,1);index=Math.min(index,agents.length-1)}
+ if(k==='remove'){
+  const removed=agents[index].id
+  agents.splice(index,1)
+  for(const agent of agents)if(agent.after)agent.after=agent.after.filter(id=>id!==removed)
+  if(connector===removed)connector=''
+  index=Math.min(index,agents.length-1)
+ }
  else if(k==='add'||k==='copy'){
   if(agents.length>=12)return message(t('最多 12 个角色','12 agents maximum'),true)
-  const a=k==='copy'?{...agents[index],x:undefined,y:undefined,tools:[...agents[index].tools]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:tools.map(x=>x.id),enabled:true,review:false}
-  a.id=crypto.randomUUID();agents.push(a);index=agents.length-1
+  const a=k==='copy'?{...agents[index],after:agents[index].after?.slice(),x:undefined,y:undefined,tools:[...agents[index].tools]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:tools.map(x=>x.id),enabled:true,review:false}
+  a.id=crypto.randomUUID()
+  if(k==='add'&&agents.some(node=>Array.isArray(node.after)))a.after=[]
+  agents.push(a);index=agents.length-1
  }else{const to=index+(k==='up'?-1:1);agents.splice(to,0,agents.splice(index,1)[0]);index=to}
  changed();draw()
 }
@@ -148,16 +156,20 @@ $('history').onchange=()=>{
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='source')$('source').textContent=m.file+(m.selected?t(' · 已选择代码',' · Selection'):'')
+ if(m.kind==='promptSuggestion'){
+  const agent=agents.find(node=>node.id===m.id)
+  if(agent){agent.system=m.text;changed();draw();message(t('提示词建议已应用到草稿','Prompt suggestion applied to draft'))}
+ }
  if(m.kind==='templates'){
   savedTemplates=m.templates;drawTemplates('saved:'+m.id)
   message(t('团队模板已保存','Team template saved'))
  }
  if(m.kind==='config'){
-  savedTemplates=m.templates||[];drawTemplates();$('workflowName').value=m.name||''
+  savedTemplates=m.templates||[];drawTemplates();$('workflowName').value=m.name||'';$('workflowCategory').value=m.category||''
   agents=m.agents;tools=m.tools;providers=m.providers;undo=[];redo=[];lastSnapshot=snapshot()
   $('project').textContent=m.project;recent(m.history);draw()
   if(m.recovered){dirty=true;$('saveState').textContent=t('已恢复草稿','Draft restored')}
-  message(t('按顺序协作，后续角色会收到前面各步的结果。','Each agent receives the previous steps in order.'))
+  message(t('连线决定依赖关系，节点按上下文设置接收上游结果。','Connections define dependencies. Context settings control shared results.'))
  }
  if(m.kind==='idle'){$('pause').hidden=true;lock(false);if($('notice').textContent===t('等待处理…','Working…'))message('')}
  if(m.kind==='error'){
@@ -171,7 +183,7 @@ window.addEventListener('message',({data:m})=>{
   if(!models.length)message(t('未获取到 Codex 模型，可刷新或使用自定义 API。','Codex unavailable. Refresh or use a custom API.'),true)
  }
  if(m.kind==='catalog'){backup=null;$('undoTemplate').hidden=true;agents=m.agents;providers=m.providers;draw()}
- if(m.kind==='saved'){lastSnapshot=snapshot();dirty=false;$('saveState').textContent=t('已保存','Saved');message(t('配置已保存 · 可在其他角色直接选择模型','Saved · models available to other roles'))}
+ if(m.kind==='saved'){lastSnapshot=snapshot();dirty=false;$('saveState').textContent=t('已保存','Saved');message(t('配置已保存。只有命名的工作流会出现在对话列表中。','Saved. Only named workflows appear in the chat picker.'))}
  if(m.kind==='connected')message((m.native?t('Codex 模型可用 · ','Codex model available · '):t('连接成功 · ','Connected · '))+agents[index].model)
  if(m.kind==='pauseState'){
   $('pause').textContent=m.paused?t('继续','Resume'):t('暂停','Pause')
@@ -249,24 +261,27 @@ const templates=[
  [t('数据分析','Data analysis'),t('数据工程师|说明数据来源、清洗和质量限制。;分析师|基于证据分析趋势与不确定性。;报告编辑|汇总结论、图表建议和待核实项。','Data engineer|Identify sources, cleaning and quality limits.;Analyst|Analyze trends and uncertainty from evidence.;Editor|Summarize findings, charts and open questions.')]
 ]
 for(const [id,label] of Object.entries({
- liveTab:t('协作模式','Team chat'),editTab:t('编辑团队流程','Edit workflow'),applyTemplate:t('套用模板','Apply template'),saveTemplate:t('保存为模板','Save as template'),undoTemplate:t('撤销模板','Undo template'),
- flowTitle:t('团队流程','Team flow'),phase:t('待命','Ready'),steps:t('角色顺序','Roles'),output:t('协作时间线','Activity')
+ liveTab:t('协作模式','Team chat'),editTab:t('编辑团队流程','Edit workflow'),saveTemplate:t('保存为模板','Save as template'),undoTemplate:t('撤销模板','Undo template'),
+ flowTitle:t('团队流程','Team flow'),phase:t('待命','Ready'),steps:t('角色库','Role library'),output:t('协作时间线','Activity')
 }))$(id).textContent=label
 $('results').dataset.empty=t('输入任务并开始协作，角色交接和执行结果会显示在这里。','Start a task to see handoffs and results here.')
-let savedTemplates=[]
+let savedTemplates=[],activeTemplate=''
 function drawTemplates(value=$('template').value){
  const list=$('template')
  const builtIn=document.createElement('optgroup')
  builtIn.label=t('内置模板','Built-in templates')
  builtIn.append(...templates.map(([name],i)=>new Option(name,String(i))))
- list.replaceChildren(builtIn)
+ const placeholder=new Option(t('选择模板…','Choose a template…'),'')
+ placeholder.disabled=true
+ list.replaceChildren(placeholder,builtIn)
  if(savedTemplates.length){
   const saved=document.createElement('optgroup')
   saved.label=t('我的模板','My templates')
   saved.append(...savedTemplates.map(({id,name})=>new Option(name,'saved:'+id)))
   list.append(saved)
  }
- if([...list.options].some(option=>option.value===value))list.value=value
+ list.value=[...list.options].some(option=>option.value===value)?value:''
+ activeTemplate=list.value
 }
 drawTemplates()
 $('saveTemplate').onclick=()=>request('saveTemplate')
@@ -279,35 +294,64 @@ function switchMode(edit){
  $('presets').hidden=!edit
  $('activity').open=!edit
  $('fields').disabled=busy||!edit
- $('flowTip').textContent=edit?t('拖动布局 · 点输出再点输入可改顺序','Drag to lay out · Connect output to input to reorder'):t('按箭头顺序交接','Sequential handoff')
+ $('flowTip').textContent=edit?t('拖动节点 · 点输出再点输入连接 · 双击线断开','Drag nodes · Connect ports · Double-click edges to remove'):t('按箭头顺序交接','Sequential handoff')
  renderFlow()
 }
 $('editTab').onclick=()=>switchMode(true)
-$('liveTab').onclick=openRun
-$('applyTemplate').onclick=()=>{
- if(busy)return
- backup={agents:structuredClone(agents),index}
- $('undoTemplate').hidden=false
+$('liveTab').onclick=()=>api.postMessage({kind:'chatWorkflow'})
+$('template').onchange=()=>{
  const selected=$('template').value
+ if(busy||!selected||selected===activeTemplate)return
+ backup={agents:structuredClone(agents),index,name:$('workflowName').value,category:$('workflowCategory').value,template:activeTemplate}
+ activeTemplate=selected
+ $('undoTemplate').hidden=false
  const saved=savedTemplates.find(template=>'saved:'+template.id===selected)
- agents=saved?saved.agents.map(agent=>({...agent,id:crypto.randomUUID(),tools:[...agent.tools]})):templates[selected][1].split(';').map(line=>{
+ $('workflowName').value=saved?.name||''
+ $('workflowCategory').value=saved?.category||(['code','code','docx','xlsx'][Number(selected)]||'')
+ agents=saved?cloneTemplate(saved.agents):templates[selected][1].split(';').map(line=>{
   const [role,task]=line.split('|')
   return {role,task,id:crypto.randomUUID(),source:'codex',model:(models.find(x=>x.default)||models[0])?.id||'',base:'',tools:tools.map(x=>x.id),enabled:true,review:false}
  })
- index=0;changed();draw()
+ if(!saved||!saved.agents.some(node=>Array.isArray(node.after))&&!followsConnectionOrder())alignNodes()
+ autoFit=true;connector='';index=0;changed();draw();$('flow').scrollTo(0,0)
  message(t('已套用模板，可撤销或保存配置。','Template applied. Undo or save the workflow.'))
 }
 $('undoTemplate').onclick=()=>{
  if(!backup||busy)return
- agents=backup.agents;index=backup.index;backup=null;$('undoTemplate').hidden=true;changed();draw()
+ autoFit=true;connector=''
+ agents=backup.agents;index=backup.index;$('workflowName').value=backup.name;$('workflowCategory').value=backup.category||'';activeTemplate=backup.template;$('template').value=activeTemplate;backup=null;$('undoTemplate').hidden=true;changed();draw()
 }
 function resetFlow(){
  states=[];current=-1;prior='';$('phase').textContent=t('待命','Ready');$('timeline').value=0
  renderFlow()
 }
-let zoom=1,connector='',drag=null,lastSnapshot='',undo=[],redo=[]
-const layoutPoint=i=>({x:42+(i%3)*218,y:38+Math.floor(i/3)*128})
-function snapshot(){return JSON.stringify({agents,index,name:$('workflowName').value})}
+let frozenOrigin,autoFit=true,zoom=1,connector='',drag=null,lastSnapshot='',undo=[],redo=[]
+const layoutPoint=i=>({x:42+i*218,y:38})
+function alignNodes(){
+ const {depth}=CodevWorkflowGraph.plan(agents),rows=new Map()
+ for(const agent of agents){
+  const column=depth.get(agent.id)
+  const row=rows.get(column)||0
+  rows.set(column,row+1)
+  Object.assign(agent,{x:42+column*218,y:38+row*140})
+ }
+}
+function materializeConnections(){
+ const parents=CodevWorkflowGraph.dependencies(agents)
+ for(const agent of agents)agent.after=parents.get(agent.id)
+}
+function cloneTemplate(nodes){
+ // Applying a template replaces the entire graph. Keep node IDs for run feedback.
+ return structuredClone(nodes)
+}
+function followsConnectionOrder(){
+ return agents.every((node,i)=>{
+  if(!i)return true
+  const previous=agents[i-1]
+  return (node.x??layoutPoint(i).x)>=(previous.x??layoutPoint(i-1).x)+182
+ })
+}
+function snapshot(){return JSON.stringify({agents,index,name:$('workflowName').value,category:$('workflowCategory').value,template:activeTemplate})}
 function checkpoint(){
  const next=snapshot()
  if(lastSnapshot&&next!==lastSnapshot){undo.push(lastSnapshot);if(undo.length>60)undo.shift();redo=[]}
@@ -316,8 +360,9 @@ function checkpoint(){
 function restore(from,to){
  if(busy||!from.length)return
  to.push(snapshot())
+ connector='';autoFit=true
  const state=JSON.parse(from.pop())
- agents=state.agents;index=state.index;$('workflowName').value=state.name
+ agents=state.agents;index=state.index;$('workflowName').value=state.name;$('workflowCategory').value=state.category||'';activeTemplate=state.template||'';$('template').value=activeTemplate
  lastSnapshot=snapshot();changed(false);draw()
 }
 function renderFlow(){
@@ -325,26 +370,64 @@ function renderFlow(){
  const scroll=[box.scrollLeft,box.scrollTop]
  box.replaceChildren(plane)
  const points=agents.map((a,i)=>Number.isFinite(a.x)&&Number.isFinite(a.y)?a:layoutPoint(i))
- plane.style.width=Math.max(220,...points.map(a=>a.x+210))+'px'
- plane.style.height=Math.max(160,...points.map(a=>a.y+138))+'px'
+ const width=Math.max(220,...points.map(a=>a.x+210)),height=Math.max(160,...points.map(a=>a.y+148))
+ if(autoFit&&box.clientWidth&&box.clientHeight)zoom=Math.max(.25,Math.min(1,(box.clientWidth-4)/width,(box.clientHeight-4)/height))
+ plane.style.width=width+'px'
+ plane.style.height=height+'px'
+ $('zoomLevel').textContent=Math.round(zoom*100)+'%'
+ box.classList.toggle('connecting',!!connector)
+ $('flowTitle').textContent=connector?t('选择输入端 · Esc 取消','Select input · Esc cancels'):t('团队流程','Team flow')
  plane.style.zoom=zoom
+ if(autoFit)frozenOrigin=null
+ if(frozenOrigin){
+  plane.style.marginLeft=frozenOrigin.x+'px'
+  plane.style.marginTop=frozenOrigin.y+'px'
+ }
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
  svg.classList.add('graphEdges');svg.setAttribute('width','100%');svg.setAttribute('height','100%');plane.append(svg)
- const enabled=agents.map((a,i)=>a.enabled?i:-1).filter(i=>i>=0)
- for(let j=1;j<enabled.length;j++){
-  const a=points[enabled[j-1]],b=points[enabled[j]],x=a.x+166,y=a.y+54
-  const wire=document.createElementNS(svg.namespaceURI,'path')
-  wire.setAttribute('d','M '+x+' '+y+' C '+(x+49)+' '+y+' '+(b.x-49)+' '+(b.y+54)+' '+b.x+' '+(b.y+54))
-  wire.setAttribute('stroke','#8296c2');wire.setAttribute('stroke-width','2');wire.setAttribute('fill','none');svg.append(wire)
+ const graph=CodevWorkflowGraph.plan(agents),indexes=new Map(agents.map((a,i)=>[a.id,i]))
+ const enabled=graph.order.map(id=>indexes.get(id)).filter(i=>agents[i].enabled)
+ const wires=[]
+ function drawWire(wire){
+  const a=points[wire.from],b=points[wire.to],x=a.x+166,y=a.y+54
+  const bypass=b.x-x>218&&a.y===b.y&&y>=76
+  const d=bypass?'M '+x+' '+y+' c 30 0 5 -76 34 -76 H '+(b.x-34)+' c 29 0 4 76 34 76':'M '+x+' '+y+' C '+(x+49)+' '+y+' '+(b.x-49)+' '+(b.y+54)+' '+b.x+' '+(b.y+54)
+  wire.line.setAttribute('d',d)
+  wire.hit?.setAttribute('d',d)
+ }
+ for(const [target,sources] of graph.parents)for(const source of sources){
+  const from=indexes.get(source),to=indexes.get(target)
+  const line=document.createElementNS(svg.namespaceURI,'path')
+  line.setAttribute('stroke','#8296c2')
+  line.setAttribute('stroke-width','2')
+  line.setAttribute('fill','none')
+  svg.append(line)
+  const wire={from,to,line}
+  if(editing&&!busy){
+   const hit=line.cloneNode()
+   hit.classList.add('edgeHit')
+   hit.setAttribute('stroke','transparent')
+   hit.setAttribute('stroke-width','12')
+   const title=document.createElementNS(svg.namespaceURI,'title')
+   title.textContent=t('双击断开连线','Double-click to disconnect')
+   hit.append(title)
+   hit.ondblclick=()=>{
+    materializeConnections()
+    agents[to].after=agents[to].after.filter(id=>id!==source)
+    changed();draw()
+   }
+   wire.hit=hit;svg.append(hit)
+  }
+  wires.push(wire);drawWire(wire)
  }
  agents.forEach((a,i)=>{
   const point=points[i],state=a.enabled?states[enabled.indexOf(i)]||'':'off'
   const card=make('div','','node '+state+(i===index?' focused':''))
   card.style.left=point.x+'px';card.style.top=point.y+'px'
-  card.title=[a.role,a.model].filter(Boolean).join('\n')
+  card.title=[a.role,a.model,t('双击以原始大小查看','Double-click for actual size')].filter(Boolean).join('\n')
   card.tabIndex=0
   const label={off:t('停用','Disabled'),live:t('运行','Running'),done:t('成功','Succeeded'),review:t('等待审核','Awaiting review'),failed:t('失败','Failed')}[state]
-  card.append(make('small',label||t('等待','Waiting')),make('b',a.role||'Agent'),make('small',a.model||'—'))
+  card.append(make('small',a.enabled?String(enabled.indexOf(i)+1).padStart(2,'0')+'   ·   '+(label||t('等待','Waiting')):label),make('b',a.role||'Agent'),make('small',a.model||'—'))
   const select=()=>{index=i;draw();if(running){$('activity').open=true;const nodeOutput=[...$('results').querySelectorAll('article')].reverse().find(el=>el.dataset.role===a.role);nodeOutput?.scrollIntoView({block:'nearest'})}}
   card.onkeydown=e=>{if(e.key==='Enter'&&e.target===card)select()}
   card.onpointerdown=e=>{
@@ -357,24 +440,38 @@ function renderFlow(){
    if(drag?.id!==a.id)return
    const dx=(e.clientX-drag.x)/zoom,dy=(e.clientY-drag.y)/zoom
    if(Math.abs(dx)+Math.abs(dy)<4&&!drag.moved)return
+   if(!drag.moved){
+    autoFit=false
+    const bounds=plane.getBoundingClientRect(),viewport=box.getBoundingClientRect()
+    frozenOrigin={x:(bounds.left-viewport.left+box.scrollLeft)/zoom,y:(bounds.top-viewport.top+box.scrollTop)/zoom}
+   }
    drag.moved=true;a.x=Math.max(18,Math.min(6000,drag.left+dx));a.y=Math.max(16,Math.min(6000,drag.top+dy))
    card.style.left=a.x+'px';card.style.top=a.y+'px'
+   points[i]=a
+   for(const wire of wires)if(wire.from===i||wire.to===i)drawWire(wire)
   }
   card.onpointerup=()=>{if(drag?.id!==a.id)return;const moved=drag.moved;drag=null;if(moved){index=i;changed();draw()}}
   card.onpointercancel=card.onpointerup
-  card.onclick=e=>{if(!e.target.closest('button'))select()}
+  card.onclick=e=>{if(!e.target.closest('button')&&index!==i)select()}
+  card.ondblclick=e=>{if(!e.target.closest('button')){setZoom(1);box.querySelectorAll('.node')[i]?.scrollIntoView({block:'nearest',inline:'center'})}}
   if(editing&&!busy){
    const out=make('button',connector===a.id?'●':'›','port out')
    out.title=t('选择连线起点','Select connection source')
-   out.onclick=()=>{connector=a.id;renderFlow()}
+   out.classList.toggle('armed',connector===a.id)
+   out.onclick=()=>{connector=connector===a.id?'':a.id;renderFlow()}
    const input=make('button','‹','port in')
-   input.title=t('接到选中节点之后','Connect after selected node')
+   input.title=t('添加上游依赖','Connect upstream node')
    input.onclick=()=>{
     if(!connector||connector===a.id)return
     const source=agents.find(x=>x.id===connector)
     if(!source)return
-    agents.splice(agents.indexOf(a),1);agents.splice(agents.indexOf(source)+1,0,a)
-    connector='';index=agents.indexOf(a);changed();draw()
+    if(graph.parents.get(a.id).includes(source.id)){connector='';renderFlow();return}
+    if(graph.ancestors.get(source.id).has(a.id)){
+     message(t('此连线会形成循环','This connection would create a cycle'),true);return
+    }
+    materializeConnections()
+    a.after.push(source.id)
+    connector='';index=i;changed();draw()
    }
    card.append(input,out)
   }
@@ -384,19 +481,19 @@ function renderFlow(){
 }
 $('backward').onclick=()=>restore(undo,redo)
 $('forward').onclick=()=>restore(redo,undo)
-$('layout').onclick=()=>{if(busy)return;agents.forEach((a,i)=>Object.assign(a,layoutPoint(i)));changed();draw()}
-const setZoom=value=>{zoom=Math.max(.25,Math.min(2,value));renderFlow()}
+$('layout').onclick=()=>{if(busy)return;autoFit=true;alignNodes();changed();draw();$('flow').scrollTo(0,0)}
+const setZoom=value=>{frozenOrigin=null;autoFit=false;zoom=Math.max(.25,Math.min(2,value));renderFlow()}
 $('zoomIn').onclick=()=>setZoom(zoom+.15)
 $('zoomOut').onclick=()=>setZoom(zoom-.15)
 $('fit').onclick=()=>{
- const points=agents.map((a,i)=>Number.isFinite(a.x)?a:layoutPoint(i))
- setZoom(Math.min(1,$('flow').clientWidth/Math.max(1,...points.map(a=>a.x+205)),$('flow').clientHeight/Math.max(1,...points.map(a=>a.y+138))))
+ autoFit=true;renderFlow()
  $('flow').scrollTo(0,0)
 }
 $('flow').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setZoom(zoom+(e.deltaY<0?.1:-.1))}},{passive:false})
+new ResizeObserver(()=>{if(autoFit&&!drag&&agents.length)renderFlow()}).observe($('flow'))
 let pan
 $('flow').onpointerdown=e=>{
- if(e.target.closest('.node'))return
+ if(e.target.closest('.node,.edgeHit'))return
  pan={x:e.clientX,y:e.clientY,left:$('flow').scrollLeft,top:$('flow').scrollTop}
  $('flow').setPointerCapture(e.pointerId)
 }
@@ -413,15 +510,16 @@ $('closeRun').textContent=t('返回编排','Back to workflow')
 $('closeRun').onclick=()=>$('collaborationDialog').close()
 $('closeWorkflow').textContent=t('关闭','Close')
 $('closeWorkflow').onclick=()=>request('closeWorkflow')
-$('shortcutHint').textContent=t('Ctrl/⌘+S 保存 · Ctrl/⌘+Enter 协作 · F 适应画布','Ctrl/⌘+S Save · Ctrl/⌘+Enter Team chat · F Fit')
-$('shortcutHint').title=t('Ctrl/⌘+Z 撤销 · Ctrl/⌘+Shift+Z 重做 · Delete 删除节点','Ctrl/⌘+Z Undo · Ctrl/⌘+Shift+Z Redo · Delete Remove node')
+$('shortcutHint').textContent=t('⌨ 快捷键','⌨ Shortcuts')
+$('shortcutHint').onclick=()=>api.postMessage({kind:'shortcuts'})
 new MutationObserver(()=>{$('runPhase').textContent=$('phase').textContent}).observe($('phase'),{childList:true,subtree:true})
 document.addEventListener('keydown',event=>{
  const command=event.ctrlKey||event.metaKey
  const text=event.target.closest?.('input,textarea,select,[contenteditable]')
  const key=event.key.toLowerCase()
+ if(key==='escape'&&connector){connector='';renderFlow();event.preventDefault();return}
  if(command&&key==='s'){event.preventDefault();request('save')}
- else if(command&&key==='enter'){event.preventDefault();if($('collaborationDialog').open)request('run');else openRun()}
+ else if(command&&key==='enter'){event.preventDefault();if($('collaborationDialog').open)request('run');else api.postMessage({kind:'chatWorkflow'})}
  else if(!text&&!$('collaborationDialog').open&&!busy){
   if(command&&key==='z'){event.preventDefault();$(event.shiftKey?'forward':'backward').click()}
   if(!command&&key==='f')$('fit').click()
@@ -452,15 +550,23 @@ function stage(e){
 }
 for(const [id,label] of Object.entries({fit:t('适应','Fit'),layout:t('布局','Layout'),promptTitle:t('提示词与输入输出','Prompt and I/O'),strategyTitle:t('执行策略','Execution strategy'),contextTitle:t('上下文','Context'),timeoutTitle:t('超时（秒）','Timeout (seconds)'),effortTitle:t('推理等级','Reasoning effort'),retryTitle:t('失败重试一次（仅无工具节点）','Retry once on failure (tool-free only)')}))$(id).textContent=label
 $('workflowName').placeholder=t('工作流名称','Workflow name')
-$('workflowName').onchange=()=>changed()
+$('workflowName').onchange=$('workflowCategory').onchange=()=>changed()
+$('workflowCategory').setAttribute('aria-label',t('自动匹配类型','Routing category'))
+$('workflowCategory').replaceChildren(...[
+ ['','自动推断类型','Infer category'],['xlsx','Excel 报表','Excel report'],['docx','Word 文档','Word document'],
+ ['pdf','PDF 文档','PDF document'],['code','程序开发','Software development'],['markdown','Markdown 文档','Markdown document']
+].map(([value,cn,en])=>new Option(t(cn,en),value)))
+
 $('contextMode').replaceChildren(new Option(t('全部前置输出','All prior outputs'),'all'),new Option(t('仅上一节点','Previous node'),'last'),new Option(t('仅任务目标','Goal only'),'none'))
 $('key').onclick=()=>api.postMessage({kind:'manageModels'})
+$('optimizePrompt').textContent=t('根据运行反馈优化提示词','Improve prompt from run feedback')
+$('optimizePrompt').onclick=()=>request('optimizePrompt')
 for(const [role,task] of [[t('架构师','Architect'),t('拆解任务并设计接口','Design interfaces and break down work')],[t('开发工程师','Developer'),t('实现方案并验证','Implement and verify')],[t('审查员','Reviewer'),t('检查边界与风险','Review edge cases and risks')]]){
  const button=make('button',role)
  button.onclick=()=>{if(busy||agents.length>=12)return;$('add').click();Object.assign(agents[index],{role,task});changed();draw()}
  $('resources').append(button)
 }
-$('resources').append(make('p',t('并行、条件分支、通用循环暂不可用','Parallel, branching and general loops unavailable'),'hint'))
+$('resources').append(make('p',t('支持分流和汇合 · 节点依序运行 · 条件与循环待实现','Fan-out and joins · sequential execution · conditions and loops unavailable'),'hint'))
 switchMode(true)
 
 lock(true);api.postMessage({kind:'init'})

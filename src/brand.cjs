@@ -98,6 +98,16 @@ function installDividerWheel(doc){
  teamButton.onclick=()=>run('codev.team')
  teamButton.ondblclick=e=>e.stopPropagation()
  bar._register({dispose:()=>teamButton.remove()})
+ const chatButton=doc.createElement('button')
+ chatButton.className='codev-team-launch codev-chat-launch'
+ chatButton.title=t('显示或隐藏聊天','Toggle chat')
+ chatButton.setAttribute('aria-label',chatButton.title)
+ const chatIcon=vector(chatButton,'svg',{viewBox:'0 0 24 24',width:19,height:19,'aria-hidden':'true'})
+ vector(chatIcon,'path',{d:'M4 4h13a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm16 5h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-3',fill:'none',stroke:'currentColor','stroke-width':1.5,'stroke-linecap':'round','stroke-linejoin':'round'})
+ teamButton.after(chatButton)
+ chatButton.onclick=()=>run('codev.toggleChat')
+ chatButton.ondblclick=e=>e.stopPropagation()
+ bar._register({dispose:()=>chatButton.remove()})
 
 
  const make=(parent,tag,cls,text)=>{
@@ -494,7 +504,18 @@ transform(js,s=>{
  if(!command||!s.includes(anchor))throw Error('Unexpected title bar layout')
  return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
 })
-const cardCss=`.cv-dialog-body{max-height:55vh;overflow:auto;overflow-wrap:anywhere;padding:1px 3px}
+const cardCss=`/* Codev empty editor mark */
+.monaco-workbench .part.editor>.content .editor-group-container>.editor-group-watermark-wrapper .editor-group-watermark .letterpress{
+  width:min(100%,104px);max-width:104px;
+  filter:saturate(.62);opacity:.83;
+}
+@media(max-height:620px){
+  .monaco-workbench .part.editor>.content .editor-group-container>.editor-group-watermark-wrapper .editor-group-watermark .letterpress{
+    width:min(100%,80px);max-width:80px;
+  }
+}
+.codev-chat-launch{color:var(--vscode-titleBar-activeForeground,#c1cbe0)}
+.cv-dialog-body{max-height:55vh;overflow:auto;overflow-wrap:anywhere;padding:1px 3px}
 .cv-dialog-summary{line-height:1.6;margin:0 0 12px}
 .cv-dialog-row{padding:10px 12px;margin-top:8px;border:1px solid #8589cf35;border-radius:8px;background:#8589cf0c}
 .cv-dialog-row .cv-origin{margin:3px 0 0}
