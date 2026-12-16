@@ -81,10 +81,19 @@ function installDividerWheel(doc){
  teamButton.title=t('多智能体协作','Agent team')
  teamButton.setAttribute('aria-label',teamButton.title)
  const teamIcon=vector(teamButton,'svg',{viewBox:'0 0 24 24',width:20,height:20,'aria-hidden':'true'})
- vector(teamIcon,'path',{d:'M12 8v4m-6 4v-4h12v4',fill:'none',stroke:'currentColor','stroke-width':1.6,'stroke-linejoin':'round'})
- for(const [x,y] of [[9,2],[3,16],[15,16]]){
-  vector(teamIcon,'rect',{x,y,width:6,height:6,rx:2,fill:'currentColor'})
+ const teamGradient=vector(vector(teamIcon,'defs',{}),'linearGradient',{
+  id:'codev-team-gradient',x1:'0',y1:'0',x2:'1',y2:'1'
+ })
+ vector(teamGradient,'stop',{offset:'0%','stop-color':'#baf7ef'})
+ vector(teamGradient,'stop',{offset:'46%','stop-color':'#94bfff'})
+ vector(teamGradient,'stop',{offset:'100%','stop-color':'#bc9aff'})
+ const teamPaint='url(#codev-team-gradient)'
+ vector(teamIcon,'path',{d:'M12 5.4 5.5 16.2 Q5 17 6 17h12q1 0 .5-.8Z',
+  fill:teamPaint,'fill-opacity':.14,stroke:teamPaint,'stroke-width':1.4,'stroke-linejoin':'round'})
+ for(const [cx,cy] of [[12,5.4],[5.5,17],[18.5,17]]){
+  vector(teamIcon,'circle',{cx,cy,r:2.45,fill:'#171c31',stroke:teamPaint,'stroke-width':1.5})
  }
+ vector(teamIcon,'path',{d:'M12 9.6q.55 2.8 3.35 3.4Q12.55 13.6 12 16.4q-.55-2.8-3.35-3.4Q11.45 12.4 12 9.6Z',fill:'#eef6ff'})
  apiButton.after(teamButton)
  teamButton.onclick=()=>run('codev.team')
  teamButton.ondblclick=e=>e.stopPropagation()
@@ -439,7 +448,8 @@ transform(js,s=>{
  return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
 })
 const cardCss=`.codev-team-launch{position:relative;z-index:5;align-self:center;display:grid;place-items:center;flex:0 0 28px;height:28px;margin:0 4px 0 0;padding:0;border:0;border-radius:7px;background:transparent;color:#b9b6ff;cursor:pointer;-webkit-app-region:no-drag}
-.codev-team-launch:hover,.codev-team-launch:focus-visible{background:#818afa22;color:#dfddff}
+.codev-team-launch:hover,.codev-team-launch:focus-visible{background:#818afa22}
+.codev-team-launch:hover svg,.codev-team-launch:focus-visible svg{filter:drop-shadow(0 0 3px #9baeff66)}
 .cv-grant-options[hidden]{display:none!important}
 .cv-approval .cv-api-actions.cv-grant-choices{margin-top:10px}
 .cv-grant-more::after{content:' ▾'}
