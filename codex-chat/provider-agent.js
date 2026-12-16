@@ -48,14 +48,23 @@ async function run(v,agent,key,messages,options){
  let calls=0
  for(let round=0;round<12;round++){
   signal.throwIfAborted()
-  const msg=await complete(agent,key,messages,tools,signal)
+  const msg=await complete(agent,key,messages,calls>=20||round===11?[]:tools,signal)
   signal.throwIfAborted()
   if(!msg.tool_calls?.length)return msg.content
+  if(calls>=20||round===11)throw Error('模型达到工具调用上限，且未返回总结 / Tool limit reached without a summary')
   messages.push({role:'assistant',content:msg.content||null,tool_calls:msg.tool_calls,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})})
   for(const call of msg.tool_calls){
    signal.throwIfAborted()
-   if(++calls>20||!call.id||!tools.some(t=>t.function.name===call.function?.name))throw Error('Unsupported tool or tool limit reached')
-   const name=call.function.name,args=JSON.parse(call.function.arguments||'{}')
+   if(!call.id)throw Error('模型返回了缺少 ID 的工具调用 / Missing tool call ID')
+   const name=call.function?.name
+   let args
+   try{args=JSON.parse(call.function?.arguments||'{}')}catch{}
+   if(calls>=20||!tools.some(t=>t.function.name===name)||!args||typeof args!=='object'||Array.isArray(args)){
+    const error=calls>=20?'Tool budget exhausted. Summarize completed work.':'Invalid tool call. Use one of: '+tools.map(t=>t.function.name).join(', ')
+    messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({error})})
+    continue
+   }
+   calls++
    const shell=name==='run_command',edit=name==='edit_file',create=edit&&args.before===''
    if(shell&&(typeof args.command!=='string'||!args.command.trim()||args.command.length>16000||/[\0\u202a-\u202e\u2066-\u2069]/.test(args.command)))throw Error('Invalid command')
    if(edit&&(typeof args.before!=='string'||typeof args.after!=='string'||args.before.length+args.after.length>120000))throw Error('Invalid edit')

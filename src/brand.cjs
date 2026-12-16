@@ -477,3 +477,16 @@ for(const sub of ['media','vs/workbench/browser/media','vs/workbench/browser/par
  const dir=path.join(out,sub)
  if(fs.existsSync(dir))for(const f of fs.readdirSync(dir))if(/^(vscode-icon|code-icon|letterpress-.*)\.svg$/.test(f))fs.writeFileSync(path.join(dir,f),svg)
 }
+
+ // Electron can omit empty inherited environment values on Windows.
+ // Drop only an incomplete command-line Git config block.
+ const gitExtension=path.join(root,'extensions','git','dist','main.js')
+ if(fs.existsSync(gitExtension)){
+  const content=fs.readFileSync(gitExtension,'utf8')
+  const anchor='let n=ja.spawn(this.path,e,t)'
+  const repair='/* codev-git-config */if(t.env.GIT_CONFIG_COUNT){const count=Number(t.env.GIT_CONFIG_COUNT);if(!Number.isInteger(count)||count<0||count>1024||Array.from({length:count},(_,i)=>i).some(i=>t.env["GIT_CONFIG_KEY_"+i]==null||t.env["GIT_CONFIG_VALUE_"+i]==null)){for(const k of Object.keys(t.env))if(/^GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+)$/i.test(k))delete t.env[k]}}'
+  if(!content.includes('/* codev-git-config */')){
+   if(!content.includes(anchor))throw Error('Unexpected bundled Git spawn implementation')
+   fs.writeFileSync(gitExtension,content.replace(anchor,repair+anchor))
+  }
+ }
