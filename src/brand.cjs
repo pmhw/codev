@@ -268,22 +268,39 @@ function installDividerWheel(doc){
    section(data.read?t('读取范围','Read access'):t('请求写入范围','Write access'),data.root)
    section(data.file&&data.service?t('修改前 / 修改后','Before / After'):data.read?t('操作','Operation'):t('完整命令','Command'),data.command,'pre')
    if(!data.command&&data.file&&!data.root)make(box,'div','cv-origin',t('此请求未提供文件清单。','No file list supplied.'))
+   let options,more
    if(data.batch){
-    const policy=make(box,'div','cv-grant-note')
+    options=make(box,'div','cv-grant-options')
+    options.hidden=true
+    const policy=make(options,'div','cv-grant-note')
     make(policy,'strong','',t('批量授权范围','Batch permissions')+' · '+data.endpoint)
     make(policy,'div','',t('全部允许包括读取、修改文件和运行命令，结果发送至上方接口。命令使用你的系统权限，可能访问项目外的文件。永久授权限当前项目、接口和模型，可从顶部接口管理撤销。','Full access includes reads, edits and commands. Results go to this provider. Commands can access files outside the project with your system privileges. Permanent access applies to this project, endpoint and model. Reset in API settings.'))
    }
    const footer=make(box,'div','cv-api-actions')
    const no=make(footer,'button','cv-deny',t('拒绝','Decline'))
    if(data.batch){
-    if(data.read)make(footer,'button','cv-reads',t('永久允许读取','Always allow reads')).onclick=()=>settle(job,'reads')
-    make(footer,'button','cv-task',t('本次任务全部允许','Allow all this task')).onclick=()=>settle(job,'task')
-    const always=make(footer,'button','cv-always',t('永久全部允许','Always allow all'))
+    more=make(footer,'button','cv-grant-more',t('更多授权','More permissions'))
+    more.setAttribute('aria-expanded','false')
+    const choices=make(options,'div','cv-api-actions cv-grant-choices')
+    if(data.read)make(choices,'button','cv-reads',t('永久允许读取','Always allow reads')).onclick=()=>settle(job,'reads')
+    make(choices,'button','cv-task',t('本次任务全部允许','Allow all this task')).onclick=()=>settle(job,'task')
+    const always=make(choices,'button','cv-always',t('永久全部允许','Always allow all'))
     always.onclick=()=>{
      if(always.dataset.confirm==='yes')return settle(job,'always')
      always.dataset.confirm='yes'
      always.textContent=t('确认永久全部允许','Confirm full access')
      always.classList.add('confirm')
+    }
+    more.onclick=()=>{
+     options.hidden=!options.hidden
+     more.setAttribute('aria-expanded',String(!options.hidden))
+     if(options.hidden){
+      delete always.dataset.confirm
+      always.classList.remove('confirm')
+      always.textContent=t('永久全部允许','Always allow all')
+     }else{
+      choices.querySelector('button').focus()
+     }
     }
    }
    const yes=make(footer,'button','cv-api-save',t('仅允许这一次','Allow once'))
@@ -291,7 +308,13 @@ function installDividerWheel(doc){
    yes.onclick=()=>settle(job,true)
    box.oncancel=e=>{e.preventDefault();settle(job,false)}
    box.onclose=()=>settle(job,false)
-   box.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();settle(job,false)}}
+   box.onkeydown=e=>{
+    e.stopPropagation()
+    if(e.key!=='Escape')return
+    e.preventDefault()
+    if(options&&!options.hidden){more.click();more.focus()}
+    else settle(job,false)
+   }
    box.showModal();no.focus({preventScroll:true})
   }catch{settle(job,false)}
  }
@@ -401,7 +424,11 @@ transform(js,s=>{
  if(!command||!s.includes(anchor))throw Error('Unexpected title bar layout')
  return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
 })
-const cardCss=`.cv-approval .cv-grant-note{margin:15px 0 0;padding:11px 13px;border-radius:9px;background:#8589cf14;font-size:12px;line-height:1.6}
+const cardCss=`.cv-grant-options[hidden]{display:none!important}
+.cv-approval .cv-api-actions.cv-grant-choices{margin-top:10px}
+.cv-grant-more::after{content:' ▾'}
+.cv-grant-more[aria-expanded="true"]::after{content:' ▴'}
+.cv-approval .cv-grant-note{margin:15px 0 0;padding:11px 13px;border-radius:9px;background:#8589cf14;font-size:12px;line-height:1.6}
 .cv-approval .cv-grant-note strong{display:block;margin-bottom:4px;color:var(--vscode-textLink-foreground)}
 .cv-approval .cv-api-actions button{padding:0 11px}
 .cv-approval button.cv-always{color:var(--vscode-editorWarning-foreground,#f2be72)}
