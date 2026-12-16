@@ -267,17 +267,60 @@ function installDividerWheel(doc){
 
  const approvals=[]
  let shown=null,closing=false
+ function showCodevDialog(job,box,title,closeButton){
+  const data=job.data
+  const body=make(box,'div','cv-dialog-body')
+  if(data.summary)make(body,'p','cv-dialog-summary',data.summary)
+  if(data.detail)make(body,'div','cv-value',data.detail)
+  for(const row of data.rows||[]){
+   const item=make(body,'section','cv-dialog-row')
+   make(item,'strong','',row.title)
+   make(item,'div','cv-value',row.model)
+   make(item,'div','cv-origin',row.tools)
+  }
+  let input
+  if(data.input){
+   input=make(body,'input','')
+   input.type=data.input.password?'password':'text'
+   input.value=data.input.value||''
+   input.maxLength=data.input.maxLength||4096
+   input.setAttribute('aria-label',data.title)
+  }
+  const footer=make(box,'div','cv-api-actions')
+  const yes=make(footer,'button','cv-api-save',data.action||t('确定','OK'))
+  const no=data.info?yes:make(footer,'button','cv-deny',t('取消','Cancel'))
+  if(!data.info)footer.append(yes)
+  const cancel=()=>settle(job,false)
+  closeButton.onclick=cancel
+  no.onclick=cancel
+  yes.onclick=()=>{if(!input||!data.input.required||input.value.trim())settle(job,{value:input?input.value:'confirm'})}
+  if(input){
+   const validate=()=>{yes.disabled=data.input.required&&!input.value.trim()}
+   input.oninput=validate
+   validate()
+  }
+  box.oncancel=e=>{e.preventDefault();cancel()}
+  box.onclose=cancel
+  box.onkeydown=e=>{
+   e.stopPropagation()
+   if(e.key==='Escape'){e.preventDefault();cancel()}
+   if(e.key==='Enter'&&e.target===input&&!e.isComposing){e.preventDefault();yes.click()}
+  }
+  box.showModal();(input||no).focus({preventScroll:true})
+ }
+
  function nextApproval(){
   if(shown||closing||!approvals.length)return
   const job=shown=approvals.shift(),data=job.data
   try{
    const box=job.box=make(bar.rootContainer.closest('.monaco-workbench')||doc.body,'dialog','codev-provider cv-approval')
    const title=make(box,'div','cv-api-head')
-   make(title,'span','cv-warn','!')
-   const heading=make(title,'strong','',data.read?t('允许读取并发送？','Allow reading and sharing?'):data.file?t('批准文件修改？','Allow file changes?'):t('允许运行此命令？','Allow this command?'))
+   if(!data.generic||!data.info&&!data.input)make(title,'span','cv-warn','!')
+   const heading=make(title,'strong','',data.generic?data.title:data.read?t('允许读取并发送？','Allow reading and sharing?'):data.file?t('批准文件修改？','Allow file changes?'):t('允许运行此命令？','Allow this command?'))
    box.setAttribute('aria-label',heading.textContent)
    const closeButton=make(title,'button','cv-api-close','×')
    closeButton.setAttribute('aria-label',t('拒绝并关闭','Decline and close'))
+   if(data.generic)return showCodevDialog(job,box,title,closeButton)
    make(box,'div','cv-origin',(data.service||'Codex')+'  ·  '+data.name)
    const section=(label,value,tag='div')=>{
     if(!value)return
@@ -345,12 +388,16 @@ function installDividerWheel(doc){
   if(job!==shown)return
   shown=null
   if(job.box){job.box.onclose=null;job.box.close();job.box.remove()}
-  job.resolve(job.data.batch&&['task','reads','always'].includes(allow)?allow:allow===true)
+  job.resolve(job.data.generic?allow||undefined:job.data.batch&&['task','reads','always'].includes(allow)?allow:allow===true)
   queueMicrotask(nextApproval)
  }
  bar._register(CODEV_REGISTRY.registerCommand('codev.reviewOperation',(_,data)=>new Promise(resolve=>{
   if(closing||!data?.id)return resolve(false)
   approvals.push({data,resolve});nextApproval()
+ })))
+ bar._register(CODEV_REGISTRY.registerCommand('codev.showDialog',(_,data)=>new Promise(resolve=>{
+  if(closing||!data?.id||typeof data.title!=='string')return resolve()
+  approvals.push({data:{...data,generic:true},resolve});nextApproval()
  })))
  bar._register(CODEV_REGISTRY.registerCommand('codev.cancelReview',(_,id)=>{
   const i=approvals.findIndex(j=>j.data.id===id)
@@ -447,7 +494,11 @@ transform(js,s=>{
  if(!command||!s.includes(anchor))throw Error('Unexpected title bar layout')
  return s.replace(anchor,()=>anchor+',queueMicrotask(()=>{if(this.rightContent&&!this.isAuxiliary)('+barSource(s)+')(this,this.instantiationService.invokeFunction(a=>a.get('+command+')))})')
 })
-const cardCss=`.codev-team-launch{position:relative;z-index:5;align-self:center;display:grid;place-items:center;flex:0 0 28px;height:28px;margin:0 4px 0 0;padding:0;border:0;border-radius:7px;background:transparent;color:#b9b6ff;cursor:pointer;-webkit-app-region:no-drag}
+const cardCss=`.cv-dialog-body{max-height:55vh;overflow:auto;overflow-wrap:anywhere;padding:1px 3px}
+.cv-dialog-summary{line-height:1.6;margin:0 0 12px}
+.cv-dialog-row{padding:10px 12px;margin-top:8px;border:1px solid #8589cf35;border-radius:8px;background:#8589cf0c}
+.cv-dialog-row .cv-origin{margin:3px 0 0}
+.codev-team-launch{position:relative;z-index:5;align-self:center;display:grid;place-items:center;flex:0 0 28px;height:28px;margin:0 4px 0 0;padding:0;border:0;border-radius:7px;background:transparent;color:#b9b6ff;cursor:pointer;-webkit-app-region:no-drag}
 .codev-team-launch:hover,.codev-team-launch:focus-visible{background:#818afa22}
 .codev-team-launch:hover svg,.codev-team-launch:focus-visible svg{filter:drop-shadow(0 0 3px #9baeff66)}
 .cv-grant-options[hidden]{display:none!important}

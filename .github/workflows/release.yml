@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify Codev dialog policy
+        run: node --test tests/dialog-policy.test.cjs
       - if: runner.os == 'Windows'
         run: ./src/package-win.ps1
       - if: runner.os == 'macOS'

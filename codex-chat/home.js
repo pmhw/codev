@@ -64,8 +64,15 @@ module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,ch
     if(m.kind==='more')return await cmd('workbench.action.openRecent')
     if(m.kind==='new'){
      const parent=await pick();if(!parent)return
-     const name=await v.window.showInputBox({prompt:t('新项目名称','Project name'),validateInput:s=>!s.trim()||/[\\/:*?"<>|]/.test(s)||/^\.+$/.test(s.trim())?t('请输入有效目录名','Invalid name'):undefined})
-     if(!name)return
+     const dialog=require('./dialogs')(v)
+     let name='', title=t('新项目名称','Project name')
+     while(true){
+      const answer=await dialog.input(title,{value:name,required:true,maxLength:128})
+      if(answer===undefined)return
+      name=answer.trim()
+      if(name&&!/[\\/:*?"<>|]/.test(name)&&!/^\.+$/.test(name))break
+      title=t('请输入有效目录名','Enter a valid folder name')
+     }
      const dir=path.join(parent,name.trim());await fs.promises.mkdir(dir)
      return await cmd('vscode.openFolder',v.Uri.file(dir),true)
     }

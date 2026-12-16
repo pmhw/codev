@@ -11,6 +11,7 @@ function folder(){
  return root?.uri.scheme&&root.uri.scheme!=='file'?undefined:root?.uri.fsPath
 }
 function activate(ctx){
+ const dialog=require('./dialogs')(v)
  require('./commit-message')(v,ctx)
  let teamBusy=()=>false
  try{teamBusy=require('./team')(v,ctx)}catch(e){console.error('Codev team unavailable',e.message)}
@@ -352,7 +353,7 @@ function activate(ctx){
   if(method==='item/tool/requestUserInput'&&p.threadId===tid){
    const answers={}
    for(const q of p.questions){
-    const value=q.options?.length&&!q.isSecret?(await v.window.showQuickPick(q.options,{title:q.header,placeHolder:q.question,ignoreFocusOut:true}))?.label:await v.window.showInputBox({title:q.header,prompt:q.question,password:q.isSecret,ignoreFocusOut:true})
+    const value=q.options?.length&&!q.isSecret?(await v.window.showQuickPick(q.options,{title:q.header,placeHolder:q.question,ignoreFocusOut:true}))?.label:await dialog.input(q.question||q.header,{password:q.isSecret})
     answers[q.id]={answers:value?[value]:[]}
    }
    return {answers}
@@ -476,7 +477,7 @@ function activate(ctx){
    if(a.id&&running((await get('thread/read',{threadId:a.id,includeTurns:true})).thread))throw Error(tr('桌面端正在回复，请稍后再发送。','Desktop is working. Please wait.'))
    if(norm(folder())!==norm(cwd)){
     const yes=tr('在此目录继续','Continue here')
-    if(await v.window.showWarningMessage(tr('对话目录与当前项目不同','Chat folder differs from the editor'),{modal:true,detail:cwd},yes)!==yes)return finish(a)
+    if(await dialog.confirm(tr('对话目录与当前项目不同','Chat folder differs from the editor'),{detail:cwd},yes)!==yes)return finish(a)
    }
    const early=[]
    let targetId=a.id
@@ -537,8 +538,8 @@ function activate(ctx){
     if(policy==='wait')throw occupied()
     if(policy==='ask'){
      const choice=tr('在分支中发送','Send in a branch')
-     const answer=await v.window.showWarningMessage(tr('原对话的写入权仍由另一个进程持有','Another process holds the writer'),{
-      modal:true,detail:tr('在独立分支中保留历史并继续？取消将保留草稿。','Continue in a separate branch with history? Cancel to keep the draft.')
+     const answer=await dialog.confirm(tr('原对话的写入权仍由另一个进程持有','Another process holds the writer'),{
+      detail:tr('在独立分支中保留历史并继续？取消将保留草稿。','Continue in a separate branch with history? Cancel to keep the draft.')
      },choice)
      if(answer!==choice)throw occupied()
     }
@@ -648,10 +649,10 @@ function activate(ctx){
    if(a.busy){v.window.showInformationMessage(tr('请先停止此标签中的任务。','Stop this task before closing its tab.'));return}
    if(a.provider&&a.rows.length){
     const yes=tr('关闭并移除','Close and remove')
-    if(await v.window.showWarningMessage(tr('关闭后将移除此本地 API 对话及草稿。','Closing removes this local API chat and draft.'),{modal:true},yes)!==yes)return
+    if(await dialog.confirm(tr('关闭后将移除此本地 API 对话及草稿。','Closing removes this local API chat and draft.'),{},yes)!==yes)return
    }else if(a.dirty||a.attached.length){
     const discard=tr('放弃草稿','Discard')
-    if(await v.window.showWarningMessage(tr('关闭标签并放弃未发送的内容？','Discard this draft?'),{modal:true,detail:a.name},discard)!==discard)return
+    if(await dialog.confirm(tr('关闭标签并放弃未发送的内容？','Discard this draft?'),{detail:a.name},discard)!==discard)return
    }
    if(a.busy)return
    const prev=[...tabs.values()][[...tabs.keys()].indexOf(a.key)-1]

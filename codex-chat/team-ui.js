@@ -51,7 +51,7 @@ const message=(text,error=false)=>{$('notice').textContent=text;$('notice').clas
 const changed=()=>{resetFlow();dirty=true;api.postMessage({kind:'dirty'});message(t('尚未保存 · 运行时自动保存配置','Unsaved · saved when running'))}
 function lock(value){
  busy=value
- for(const id of ['template','applyTemplate','undoTemplate','editTab','apiFields','fields','add','run','save','clear','history','goal','memory'])$(id).disabled=value
+ for(const id of ['template','applyTemplate','saveTemplate','undoTemplate','editTab','apiFields','fields','add','run','save','clear','history','goal','memory'])$(id).disabled=value
  $('stop').hidden=!value||!running
  renderFlow()
 }
@@ -103,7 +103,7 @@ for(const k of ['up','down','copy','add','remove'])$(k).onclick=()=>{
  if(k==='remove'){agents.splice(index,1);index=Math.min(index,agents.length-1)}
  else if(k==='add'||k==='copy'){
   if(agents.length>=12)return message(t('最多 12 个角色','12 agents maximum'),true)
-  const a=k==='copy'?{...agents[index]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:[],enabled:true,review:false}
+  const a=k==='copy'?{...agents[index]}:{role:'Agent '+(agents.length+1),task:'',source:'codex',base:'',model:(models.find(x=>x.default)||models[0])?.id||'',tools:tools.map(x=>x.id),enabled:true,review:false}
   a.id=crypto.randomUUID();agents.push(a);index=agents.length-1
  }else{const to=index+(k==='up'?-1:1);agents.splice(to,0,agents.splice(index,1)[0]);index=to}
  changed();draw()
@@ -135,7 +135,12 @@ $('history').onchange=()=>{
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='source')$('source').textContent=m.file+(m.selected?t(' · 已选择代码',' · Selection'):'')
+ if(m.kind==='templates'){
+  savedTemplates=m.templates;drawTemplates('saved:'+m.id)
+  message(t('团队模板已保存','Team template saved'))
+ }
  if(m.kind==='config'){
+  savedTemplates=m.templates||[];drawTemplates()
   agents=m.agents;tools=m.tools;providers=m.providers
   $('project').textContent=m.project;recent(m.history);draw()
   message(t('按顺序协作，后续角色会收到前面各步的结果。','Each agent receives the previous steps in order.'))
@@ -224,13 +229,29 @@ const templates=[
  [t('数据分析','Data analysis'),t('数据工程师|说明数据来源、清洗和质量限制。;分析师|基于证据分析趋势与不确定性。;报告编辑|汇总结论、图表建议和待核实项。','Data engineer|Identify sources, cleaning and quality limits.;Analyst|Analyze trends and uncertainty from evidence.;Editor|Summarize findings, charts and open questions.')]
 ]
 for(const [id,label] of Object.entries({
- liveTab:t('协作现场','Workspace'),editTab:t('配置编排','Workflow'),applyTemplate:t('套用模板','Apply template'),undoTemplate:t('撤销模板','Undo template'),
+ liveTab:t('协作现场','Workspace'),editTab:t('配置编排','Workflow'),applyTemplate:t('套用模板','Apply template'),saveTemplate:t('保存为模板','Save as template'),undoTemplate:t('撤销模板','Undo template'),
  flowTitle:t('团队流程','Team flow'),phase:t('待命','Ready'),steps:t('角色顺序','Roles'),output:t('协作时间线','Activity')
 }))$(id).textContent=label
 $('results').dataset.empty=t('输入任务并开始协作，角色交接和执行结果会显示在这里。','Start a task to see handoffs and results here.')
-$('template').replaceChildren(...templates.map(([name],i)=>new Option(name,i)))
+let savedTemplates=[]
+function drawTemplates(value=$('template').value){
+ const list=$('template')
+ const builtIn=document.createElement('optgroup')
+ builtIn.label=t('内置模板','Built-in templates')
+ builtIn.append(...templates.map(([name],i)=>new Option(name,String(i))))
+ list.replaceChildren(builtIn)
+ if(savedTemplates.length){
+  const saved=document.createElement('optgroup')
+  saved.label=t('我的模板','My templates')
+  saved.append(...savedTemplates.map(({id,name})=>new Option(name,'saved:'+id)))
+  list.append(saved)
+ }
+ if([...list.options].some(option=>option.value===value))list.value=value
+}
+drawTemplates()
+$('saveTemplate').onclick=()=>request('saveTemplate')
 $('template').setAttribute('aria-label',t('团队模板','Team template'))
-$('template').title=t('新角色默认使用 Codex，不授予工具权限。','New roles use Codex without tools.')
+$('template').title=t('内置模板默认启用全部协作工具。','Built-in templates enable all team tools.')
 function switchMode(edit){
  editing=edit
  $('editTab').setAttribute('aria-pressed',String(edit))
@@ -246,12 +267,14 @@ $('applyTemplate').onclick=()=>{
  if(busy)return
  backup={agents:structuredClone(agents),index}
  $('undoTemplate').hidden=false
- agents=templates[$('template').value][1].split(';').map(line=>{
+ const selected=$('template').value
+ const saved=savedTemplates.find(template=>'saved:'+template.id===selected)
+ agents=saved?saved.agents.map(agent=>({...agent,id:crypto.randomUUID(),tools:[...agent.tools]})):templates[selected][1].split(';').map(line=>{
   const [role,task]=line.split('|')
-  return {role,task,id:crypto.randomUUID(),source:'codex',model:(models.find(x=>x.default)||models[0])?.id||'',base:'',tools:[],enabled:true,review:false}
+  return {role,task,id:crypto.randomUUID(),source:'codex',model:(models.find(x=>x.default)||models[0])?.id||'',base:'',tools:tools.map(x=>x.id),enabled:true,review:false}
  })
  index=0;changed();draw()
- message(t('已套用模板，默认不授予工具权限。可撤销或保存。','Template applied without tool access. Undo or save.'))
+ message(t('已套用模板，可撤销或保存配置。','Template applied. Undo or save the workflow.'))
 }
 $('undoTemplate').onclick=()=>{
  if(!backup||busy)return

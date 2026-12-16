@@ -3,13 +3,14 @@ const path=require('node:path'),crypto=require('node:crypto')
 const engine=require('./team-engine')
 module.exports=function register(v,ctx){
  const w=v.window,ws=v.workspace,zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
- const configKey='codev.workflow.v1',historyKey='codev.tasks.v1'
+ const dialog=require('./dialogs')(v)
+ const configKey='codev.workflow.v1',historyKey='codev.tasks.v1',templateKey='codev.team.templates.v1'
  let panel,controller,source,dirty=false,locked=false,draft=false
  const defaults=()=>[
   [t('架构师','Architect'),t('拆解需求，列出实现步骤、接口约定与验收条件。','Break down the request into interfaces, steps and acceptance criteria.')],
   [t('开发工程师','Developer'),t('依据方案实现需求，给出可直接使用的代码和验证方法。','Implement the plan with usable code and verification steps.')],
   [t('审查员','Reviewer'),t('审查正确性与边界情况，修正问题，汇总最终交付内容。','Check correctness and edge cases, correct mistakes and deliver the final result.')]
- ].map(([role,task])=>({id:crypto.randomUUID(),role,task,source:'codex',base:'',model:'',tools:[],enabled:true,review:false}))
+ ].map(([role,task])=>({id:crypto.randomUUID(),role,task,source:'codex',base:'',model:'',tools:Object.keys(registry()),enabled:true,review:false}))
  const previews=new Map()
  const none={type:'object',properties:{},additionalProperties:false}
  const tool=(label,description,run,parameters=none)=>({label,spec:{description,parameters},run})
@@ -44,7 +45,7 @@ module.exports=function register(v,ctx){
     await v.commands.executeCommand('vscode.diff',doc.uri,uri,t('协作 · 预览改动','Team · Preview change'))
     signal.throwIfAborted()
     const yes=t('应用改动','Apply change')
-    if(await w.showWarningMessage(t('将预览的修改应用到原选区？','Apply this change to the original selection?'),{modal:true,detail:doc.fileName},yes)!==yes)return 'Declined by user.'
+    if(await dialog.confirm(t('将预览的修改应用到原选区？','Apply this change to the original selection?'),{detail:doc.fileName},yes)!==yes)return 'Declined by user.'
     signal.throwIfAborted();check()
     const change=new v.WorkspaceEdit();change.replace(doc.uri,selection,args.replacement)
     return await ws.applyEdit(change)?'Applied to editor, not saved.':'Edit rejected.'
@@ -68,7 +69,7 @@ module.exports=function register(v,ctx){
   const tools=Object.entries(registry()).map(([id,x])=>({id,label:x.label}))
   for(const a of agents)if(!a.source)a.source=a.base?'api':'codex'
   await library.bind(agents)
-  send('config',{agents,tools,providers:await library.list(),history:ctx.workspaceState.get(historyKey,[]),project:ws.name||''})
+  send('config',{templates:ctx.globalState.get(templateKey,[]),agents,tools,providers:await library.list(),history:ctx.workspaceState.get(historyKey,[]),project:ws.name||''})
   capture(source)
   refresh()
  }
@@ -85,7 +86,7 @@ module.exports=function register(v,ctx){
   const res=await Promise.race([canceled,w.showInformationMessage(a.role+' · '+t('是否通过本步结果？','Approve this result?'),next,back)])
   if(res===next)return {}
   if(res===back){
-   const feedback=await Promise.race([canceled,w.showInputBox({prompt:t('输入返工要求，返回上一角色','Feedback for the previous role'),ignoreFocusOut:true})])
+   const feedback=await Promise.race([canceled,dialog.input(t('输入返工要求，返回上一角色','Feedback for the previous role'),{signal})])
    if(feedback?.trim())return {feedback}
   }
  }
@@ -100,9 +101,24 @@ module.exports=function register(v,ctx){
    if(m.kind==='refresh')return await refresh()
    if(m.kind==='clear'){
     const yes=t('清除','Clear')
-    if(await w.showWarningMessage(t('清除当前工作区的协作记录？','Clear team history for this workspace?'),{modal:true},yes)!==yes)return
+    if(await dialog.confirm(t('清除当前工作区的协作记录？','Clear team history for this workspace?'),{},yes)!==yes)return
     await ctx.workspaceState.update(historyKey,[]);send('history',{history:[]});return}
    const tools=registry(source),agents=engine.normalize(m.agents,tools)
+   if(m.kind==='saveTemplate'){
+    const name=(await dialog.input(t('输入团队模板名称','Name this team template'),{maxLength:64,required:true}))?.trim()
+    if(!name)return
+    const templates=ctx.globalState.get(templateKey,[])
+    const existing=templates.find(template=>template.name===name)
+    if(existing){
+     const replace=t('覆盖','Replace')
+     if(await dialog.confirm(t('覆盖同名团队模板？','Replace the template with this name?'),{detail:name},replace)!==replace)return
+    }
+    const id=existing?.id||crypto.randomUUID()
+    const updated=[...templates.filter(template=>template.id!==id),{id,name,agents}]
+    await ctx.globalState.update(templateKey,updated)
+    send('templates',{templates:updated,id})
+    return
+   }
    const a=agents.find(x=>x.id===m.id)
    if(m.kind==='saveApi'||m.kind==='testApi'){
     if(!a?.model||a.source!=='api'||!a.base)throw Error(t('请填写模型 ID 和接口地址','Enter model ID and API URL'))
@@ -138,8 +154,15 @@ module.exports=function register(v,ctx){
    const memory=m.memory&&history.length?history[0].steps.at(-1)?.text.slice(-5000):undefined
    controller=new AbortController()
    const yes=t('开始协作','Run team')
-   const detail=enabled.map(x=>x.role+' · '+x.model+' → '+(x.source==='codex'?'Codex':engine.endpoint(x.base))+'\n'+(x.tools.map(k=>tools[k].label).join(' / ')||t('不使用工具','No tools'))).join('\n\n')
-   if(await w.showWarningMessage(t('将目标及各步结果发送给以下模型。工具读取的内容可能经结果传递给后续模型。','Send goal and step results to these models. Tool data may be included in handoffs.'),{modal:true,detail:(memory?t('包含上次任务结果\n','Includes last result\n'):'')+detail},yes)!==yes)return
+   const rows=enabled.map(role=>({
+    title:role.role,
+    model:role.model+' → '+(role.source==='codex'?'Codex':engine.endpoint(role.base)),
+    tools:role.tools.map(id=>tools[id].label).join(' / ')||t('不使用工具','No tools')
+   }))
+   const summary=t('目标和各步输出将发送给下列模型。后续角色可能收到前面步骤读取的工具数据。','The goal and step outputs will go to the models below. Later roles may receive data read by earlier tools.')
+   if(await dialog.confirm(t('开始团队协作？','Start team workflow?'),{
+    summary,rows,signal:controller.signal,detail:memory?t('包含上次任务结果','Includes the last task result'):''
+   },yes)!==yes)return
    controller.signal.throwIfAborted()
    await save(agents)
    controller.signal.throwIfAborted()
@@ -171,9 +194,9 @@ module.exports=function register(v,ctx){
    const p=(await library.list()).find(x=>x.id===m.provider&&x.has)
    if(!p)return
    const yes=t('显示密钥','Reveal key')
-   if(await w.showWarningMessage(t('确认显示此接口的完整密钥？','Reveal the full API key?'),{modal:true,detail:p.base},yes)!==yes)return
+   if(await dialog.confirm(t('确认显示此接口的完整密钥？','Reveal the full API key?'),{detail:p.base},yes)!==yes)return
    const key=await getKey({source:'api',base:p.base,provider:p.id})
-   if(key)await w.showInformationMessage(p.base,{modal:true,detail:key})
+   if(key)await dialog.info(p.base,key)
    return
   }
   if(m.kind==='apiDetect'){

@@ -3,7 +3,8 @@ const w = v.window
 const ui=require('./ui.json'),L=ui[v.env?.language?.toLowerCase()]||ui.en
 const scheme = 'codev-preview'
 const previews = new Map()
-const input = (prompt,value='',password=false)=>w.showInputBox({prompt,value,password,ignoreFocusOut:true})
+const showDialog=data=>v.commands.executeCommand('codev.showDialog',{...data,id:require('node:crypto').randomUUID()})
+const input=async(title,value='',password=false)=>(await showDialog({title,input:{value,password}}))?.value
 function endpoint(value){
  const url = new URL(value)
  if(url.username || url.password || url.search || url.hash ||
@@ -37,7 +38,7 @@ async function run(ctx,edit){
  const url=endpoint(service.base)
  const prompt=await input(edit?L[25]:L[26]+(selected?' · '+L[27]:''))
  if(!prompt?.trim())return
- if(!await w.showWarningMessage(L[20]+' → '+url+'  ·  '+L[39]+' '+selected.length+'?',{modal:true,detail:service.model+' · '+L[34]},L[20]))return
+ if((await showDialog({title:L[20]+' → '+url+'  ·  '+L[39]+' '+selected.length+'?',detail:service.model+' · '+L[34],action:L[20]}))?.value!=='confirm')return
  const token=await ctx.secrets.get(url)
  const result=await w.withProgress({location:v.ProgressLocation.Notification,title:'Codev · '+L[28],cancellable:true},async (_,cancel)=>{
  const ac=new AbortController()
