@@ -19,9 +19,15 @@ if($LASTEXITCODE){throw 'Title bar build failed'}
 $env:ELECTRON_RUN_AS_NODE='1'
 $check=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 & ./engine/VSCodium.exe "$PWD\bootstrap.cjs" $check | Out-Host
-if(!(Test-Path "$check\.codev-0.5.0")){throw 'Setup failed'}
+if(!(Test-Path "$check\.codev-0.5.1")){throw 'Setup failed'}
 Remove-Item Env:ELECTRON_RUN_AS_NODE
-7z a -tzip -mx=3 Codev-0.5.0-Windows-x64.zip Codev.exe Codev-blue.ico engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
+7z a -tzip -mx=3 Codev-0.5.1-Windows-x64.zip Codev.exe Codev-blue.ico engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
 if($LASTEXITCODE){throw 'Packaging failed'}
-7z t Codev-0.5.0-Windows-x64.zip
+7z t Codev-0.5.1-Windows-x64.zip
 if($LASTEXITCODE){throw 'Verification failed'}
+$iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+if(!(Test-Path -LiteralPath $iscc)){
+ $iscc=(Get-Command ISCC.exe -ErrorAction Stop).Source
+}
+& $iscc /Qp src\Codev.iss
+if($LASTEXITCODE){throw 'Installer compilation failed'}

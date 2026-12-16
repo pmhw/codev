@@ -9,6 +9,8 @@ using System.Globalization;
 using System.Text;
 using System.Collections.Generic;
 
+[assembly: System.Reflection.AssemblyVersion("0.5.1.0")]
+[assembly: System.Reflection.AssemblyProduct("Codev")]
 class Codev : Form {
  [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
@@ -27,9 +29,40 @@ class Codev : Form {
   if(l=="pt")return "pt-br";
   return "|ja|ko|de|fr|es|it|ru|en|".Contains("|"+l+"|")?l:"en";
  }
- static string Lang(){return Locale(CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()).Name);}
+ static string Lang(){try{return Locale(CultureInfo.GetCultureInfo(GetUserDefaultUILanguage()).Name);}catch(CultureNotFoundException){return Locale(CultureInfo.CurrentUICulture.Name);}}
  static string[] labels;
- static void LoadLabels(){labels=File.ReadAllLines(Path.Combine(root,"i18n",Lang()+".txt"),Encoding.UTF8);}
+ static void LoadLabels(){
+  string file=Path.Combine(root,"i18n",Lang()+".txt");
+  if(!File.Exists(file))file=Path.Combine(root,"i18n","en.txt");
+  labels=File.ReadAllLines(file,Encoding.UTF8);
+  if(labels.Length<11)throw new InvalidDataException(file);
+ }
+ static void Log(string text){
+  try{File.AppendAllText(Path.Combine(profile,"startup.log"),DateTime.Now.ToString("s")+"  "+text+Environment.NewLine,Encoding.UTF8);}catch{}
+ }
+ static bool setupOnly;
+ static void Failure(Exception error){
+  Log(error.ToString());
+  if(!setupOnly)MessageBox.Show((Lang().StartsWith("zh")?"Codev 启动失败。请使用完整的 Windows 安装包重新安装。":"Codev could not start. Reinstall using the complete Windows installer.")+
+   Environment.NewLine+error.Message+Environment.NewLine+Path.Combine(profile,"startup.log"),"Codev",MessageBoxButtons.OK,MessageBoxIcon.Error);
+ }
+ static Process StartEditor(string args){
+  var info=new ProcessStartInfo(engine,args){UseShellExecute=false,WorkingDirectory=root};
+  info.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+  var process=Process.Start(info);
+  Log("Editor started, PID="+process.Id);
+  var watch=new Thread(delegate(){
+   try{
+    if(process.WaitForExit(15000)){
+     int code=process.ExitCode;
+     Log("Early editor exit: "+code);
+     if(code!=0)Failure(new Exception("Editor exit 0x"+code.ToString("X8")));
+    }
+   }catch(Exception ex){Log(ex.Message);}
+  });
+  watch.IsBackground=true;watch.Start();
+  return process;
+ }
  static bool CodexFocused(){
   try{
    int pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);
@@ -152,8 +185,8 @@ class Codev : Form {
     launching=path;launchedAt=DateTime.UtcNow;
    }
    if(path!=null)args+=" "+Q(path.EndsWith("\\")?path+".":path);
-   started=Process.Start(new ProcessStartInfo(engine,args){UseShellExecute=false,WorkingDirectory=root});
-  }catch(Exception e){MessageBox.Show(e.Message,"Codev");}
+   started=StartEditor(args);
+  }catch(Exception e){Failure(e);}
  }
  NotifyIcon tray;
  MenuItem shift,alt,off;
@@ -180,16 +213,31 @@ class Codev : Form {
  protected override void WndProc(ref Message m){if(m.Msg==0x312){int id=m.WParam.ToInt32();Open(id==1?(CodexFocused()?1:0):id-1);}else base.WndProc(ref m);}
  protected override void Dispose(bool disposing){if(disposing&&tray!=null){for(int i=1;i<4;i++)UnregisterHotKey(Handle,i);tray.Dispose();tray=null;}base.Dispose(disposing);}
  [STAThread] static int Main(string[] args){
-  Application.EnableVisualStyles();LoadLabels();
+  setupOnly=args.Length>0&&args[0]=="--setup";
+  try{return Run(args);}catch(Exception ex){Failure(ex);return 1;}
+ }
+ static int Run(string[] args){
+  Application.EnableVisualStyles();
   Directory.CreateDirectory(profile);
-  if(!File.Exists(Path.Combine(profile,".codev-0.5.0"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
-   try{
-    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root};
-    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
-    using(var proc=Process.Start(init)){proc.WaitForExit();if(proc.ExitCode!=0)throw new Exception("Codev setup failed.");}
-   }catch(Exception e){MessageBox.Show(e.Message,"Codev");return 1;}
+  Log("Codev 0.5.1, "+Environment.OSVersion+", root="+root);
+  foreach(string item in new[]{"engine/VSCodium.exe","engine/resources/app/product.json","bootstrap.cjs","settings.json","assistant/package.json","languages/package.json","codex-chat/package.json"}){
+   if(!File.Exists(Path.Combine(root,item)))throw new FileNotFoundException("Missing: "+item);
   }
-  if(args.Length>0&&args[0]=="--setup")return 0;
+  LoadLabels();
+  if(!File.Exists(Path.Combine(profile,".codev-0.5.1"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+   var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
+   init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
+   using(var proc=Process.Start(init)){
+    var errors=proc.StandardError.ReadToEndAsync();
+    if(!proc.WaitForExit(120000)){proc.Kill();throw new TimeoutException("Codev setup timed out.");}
+    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.1"))){
+     if(errors.Wait(2000))Log(errors.Result);
+     throw new Exception("Codev setup failed: "+proc.ExitCode);
+    }
+    Log("Profile initialized.");
+   }
+  }
+  if(setupOnly)return 0;
   string arg=args.Length>0?args[0]:"";
   if(arg=="--test"){
    var rows=ReadThreads();string report=Lang()+" "+rows.Count;
@@ -201,7 +249,7 @@ class Codev : Form {
   using(var mutex=new Mutex(true,"Local\\CodevLauncher_v2",out first)){
    if(arg=="--restore"){
     string restoreArgs="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"));
-    Process.Start(new ProcessStartInfo(engine,restoreArgs){UseShellExecute=false,WorkingDirectory=root});
+    StartEditor(restoreArgs);
    }else if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
    if(first){using(var app=new Codev()){Application.Run();}}
   }
