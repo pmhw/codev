@@ -227,9 +227,11 @@ async function execute(v,agent,key,messages,options,mode,progress){
     }else if(name==='list_files'){
      result=(await fs.promises.readdir(file)).filter(x=>!x.startsWith('.')).slice(0,300).join('\n')
     }else if(create){
+     const commit=options.journal?.before(file,null,args.after)
      await fs.promises.writeFile(file,args.after,{flag:'wx'})
      const disk=await fs.promises.readFile(file,'utf8')
      if(disk!==args.after)throw Error('Could not verify the new file')
+     commit?.(disk)
      seen.set(file,disk);result='Created '+args.path
     }else{
      if(edit&&args.before===args.after)throw Error('No change requested')
@@ -259,10 +261,12 @@ async function execute(v,agent,key,messages,options,mode,progress){
       const change=new v.WorkspaceEdit()
       change.replace(doc.uri,new v.Range(doc.positionAt(pos),doc.positionAt(pos+before.length)),after)
       signal.throwIfAborted()
+      const commit=options.journal?.before(file,text,text.slice(0,pos)+after+text.slice(pos+before.length))
       if(!await v.workspace.applyEdit(change)||!await doc.save())throw Error('Edit or save failed')
       const expected=text.slice(0,pos)+after+text.slice(pos+before.length)
       const disk=await fs.promises.readFile(file,'utf8')
       if(doc.isDirty||disk!==expected||doc.getText()!==expected)throw Error('Could not verify the saved file. Read again.')
+      commit?.(disk)
       result='Saved '+args.path;seen.set(file,expected)
      }
     }

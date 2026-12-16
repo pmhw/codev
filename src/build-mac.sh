@@ -12,6 +12,7 @@ app="$tmp/Codev.app/Contents"
 res="$app/Resources"
 mkdir -p "$app/MacOS" "$res/languages"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc -framework Cocoa -framework Carbon src/Codev.m -o "$app/MacOS/Codev"
+npm ci --prefix codex-chat --ignore-scripts --no-audit --no-fund
 cp -R src/Codev.icns assistant codex-chat settings.json bootstrap.cjs README.md "$res/"
 tar -xzf languages.tar.gz -C "$res/languages"
 cat > "$app/Info.plist" <<'PLIST'

@@ -1,6 +1,6 @@
 'use strict'
 const path=require('node:path'),crypto=require('node:crypto')
-module.exports=function createEditor(v,scope,t,review,onSave){
+module.exports=function createEditor(v,scope,t,review,onSave,journal){
  const ws=v.workspace
  return async({file,before,after,valid,signal,agent})=>{
    const doc=await ws.openTextDocument(v.Uri.file(file)),version=doc.version
@@ -22,10 +22,12 @@ module.exports=function createEditor(v,scope,t,review,onSave){
     const change=new v.WorkspaceEdit()
     change.replace(doc.uri,new v.Range(doc.positionAt(pos),doc.positionAt(pos+before.length)),after)
     signal.throwIfAborted()
+    const commit=journal?.before(file,text,text.slice(0,pos)+after+text.slice(pos+before.length))
     if(!await ws.applyEdit(change)||doc.getText()!==text.slice(0,pos)+after+text.slice(pos+before.length))return {message:'Edit not saved. Check editor.'}
     if(!await doc.save())return {message:'Applied in editor, save failed.'}
     const disk=await require('node:fs/promises').readFile(file,'utf8')
     if(doc.isDirty||disk!==doc.getText()||disk===text)return {message:'Saved change could not be verified. Read again.'}
+    commit?.(disk)
     onSave?.(agent,file,text,disk)
     return {saved:true,message:t('已保存 ','Saved ')+path.relative(scope,file)}
    }finally{signal.removeEventListener('abort',cancel)}

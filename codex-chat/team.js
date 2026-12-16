@@ -359,7 +359,7 @@ module.exports=function register(v,ctx){
    if(!ok)policy.denied.add(data.agent.id)
    return ok
   }
-  const edit=require('./workflow-edit')(v,scope,t,reviewFile,(...args)=>policy.saved(...args))
+  const edit=require('./workflow-edit')(v,scope,t,reviewFile,(...args)=>policy.saved(...args),request.journal)
   require('./workflow-chat').projectTools({tools,agents,root:scope,ws,edit,event:request.event,perRead:true,
    approve:(file,agent,signal)=>reviewFile({file,agent,signal})})
   for(const agent of enabled){

@@ -6,3 +6,4 @@ languages/
 # Local packaging
 src/node_modules/
 Codev-blue.ico
+codex-chat/node_modules/

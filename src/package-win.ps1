@@ -12,6 +12,8 @@ tar.exe -xf languages.tar.gz -C languages
 if($LASTEXITCODE){throw 'Language extraction failed'}
 npm ci --prefix src --ignore-scripts --no-audit
 if($LASTEXITCODE){throw 'Brand tools missing'}
+npm ci --prefix codex-chat --ignore-scripts --no-audit --no-fund
+if($LASTEXITCODE){throw 'Visual check dependency missing'}
 node src/icon.mjs
 if($LASTEXITCODE){throw 'Icon build failed'}
 node src/brand.cjs engine/resources/app

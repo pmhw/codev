@@ -178,5 +178,8 @@
   },
   "enabledApiProposals": [
     "contribSourceControlInputBoxMenu"
-  ]
+  ],
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
 }

@@ -55,6 +55,17 @@ icon(readsIcon,'folder')
 readsButton.append(readsIcon,element('span','',t('工作流读写权限…','Workflow permissions…')))
 $('menu').append(readsButton)
 readsButton.hidden=true
+const projectButtons=[
+ ['projectMemory','docFile',t('项目记忆…','Project memory…')],
+ ['projectVisual','runOnce',t('视觉验收…','Visual check…')],
+ ['projectAudit','chooseItem',t('逐项验收需求…','Review requirements…')],
+ ['projectUndo','back',t('撤销任务修改…','Undo task edits…')]
+].map(([kind,key,label])=>{
+ const b=element('button','')
+ b.dataset.do=kind;b.append(glyph(key),element('span','',label))
+ $('menu').append(b)
+ return b
+})
 const palettes={violet:t('石墨紫','Graphite violet'),jade:t('松石绿','Jade'),apricot:t('暖砂橙','Apricot'),classic:t('经典深蓝','Classic blue')}
 function setPalette(value){
  const key=Object.hasOwn(palettes,value)?value:'violet'
@@ -419,6 +430,22 @@ function row(r){
    const pics=element('div','pictures')
    for(const image of r.images)pics.append(pictureCard(image))
    e.append(pics)
+  }
+  if(r.inspection){
+   const bar=element('div','deliveryActions')
+   const fix=element('button','openDelivery',t('引用并修正','Draft corrections'))
+   fix.onclick=()=>{
+    const prefix=t('请核实以下验收结果，修复可复现的问题，保留其他行为，并验证改动。','Verify these findings, fix reproducible issues, preserve other behavior and test the changes.')
+    draft.value+=(draft.value?'\n\n':'')+prefix+'\n> '+r.text.replaceAll('\n','\n> ')
+    change();draft.focus()
+   }
+   bar.append(fix)
+   if(r.inspection==='visual'){
+    const again=element('button','openDelivery',t('复测页面','Recheck page'))
+    again.onclick=()=>post('projectVisual',{model:$('model').value,reportId:r.itemId})
+    bar.append(again)
+   }
+   e.append(bar)
   }
   if(r.type==='answer'&&r.text){
    const bar=element('div','actions')
@@ -866,6 +893,10 @@ function show(m){
  $('pickWorkflow').classList.toggle('chosen',!!workflow)
  document.body.classList.toggle('workflow',!!workflow)
  intent.disabled=working||submitting
+ for(const b of projectButtons){
+  b.hidden=!m.cwd||(['projectAudit','projectVisual'].includes(b.dataset.do)&&(!service||!!workflow))
+  b.disabled=working||submitting
+ }
  readsButton.hidden=!!service&&!workflow
  readsButton.lastElementChild.textContent=workflow?t('工作流读写权限…','Workflow permissions…'):t('Codex 项目授权…','Codex project permissions…')
  if(workflow)draft.placeholder=t('输入团队任务，可附项目文本文件…','Team task · Attach a project text file…')
@@ -974,7 +1005,7 @@ document.onclick=e=>{
  if(!k||k==='more')return
  if(k==='down'){stick=true;scroll();return}
  if(k==='send'){if(!composing){draft.focus({preventScroll:true});send()}return}
- $('alert').hidden=true;post(k)
+ $('alert').hidden=true;post(k,k.startsWith('project')?{model:$('model').value}:{})
 }
 document.onkeydown=e=>{if(imeKey(e))return;if(e.ctrlKey&&!e.shiftKey&&e.key.toLowerCase()==='l'){e.preventDefault();post('close');return}if(e.altKey&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();const active=$('tabs').querySelector('.current');(e.key==='ArrowLeft'?active?.previousElementSibling:active?.nextElementSibling)?.querySelector('.name')?.click();return}if(e.key==='Escape')$('menu').hidden=true;if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='l'){e.preventDefault();post('new')}}
 let strength='',opened=''
