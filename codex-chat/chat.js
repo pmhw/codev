@@ -362,6 +362,29 @@ function activityText(group,live){
  }
  return failed?toolName(step)+t(' · 失败',' · Failed'):phrase
 }
+function taskBadge(state,id){
+ const badge=element('span','taskBadge '+state)
+ badge.setAttribute('role','img')
+ badge.setAttribute('aria-label',({ok:t('已完成','Completed'),pending:t('执行中','Running'),bad:t('未完成','Incomplete'),idle:t('待执行','Waiting')})[state])
+ badge.dataset.task=id
+ const path={ok:'M5.5 10.2 8.6 13.3 14.6 6.9',pending:'M10 2.3a7.7 7.7 0 0 1 7.7 7.7',bad:'M10 5.6v5.1M10 14v.15',idle:'M8 10h4'}[state]
+ badge.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="'+path+'"/></svg>'
+ if(state==='pending')badge.style.setProperty('--phase',-(performance.now()%1100)+'ms')
+ return badge
+}
+function animateTaskChanges(old,fresh){
+ const previous=new Map()
+ for(const el of old?.querySelectorAll('.taskBadge')||[])previous.set(el.dataset.task,el)
+ const now=performance.now()
+ for(const el of fresh.querySelectorAll('.taskBadge.ok,.taskBadge.bad')){
+  const prior=previous.get(el.dataset.task)
+  const start=prior?.classList.contains('pending')?now:Number(prior?.dataset.since)
+  if(!(now-start<640))continue
+  el.dataset.since=start
+  el.style.setProperty('--phase',(start-now)+'ms')
+  el.classList.add('settle')
+ }
+}
 function steps(group,recent,live){
  const first=group[0],key=tabKey+'-'+first.itemId
  const d=element('details','steps'),s=element('summary',''),active=group.some(x=>x.state==='inProgress'),errors=group.filter(x=>['failed','declined','interrupted'].includes(x.state)||x.code!=null&&x.code!==0)
@@ -386,8 +409,8 @@ function steps(group,recent,live){
  d.append(s)
  for(const step of group){
   if(step.tool==='commandExecution'){d.append(commandLine(step));continue}
-  const line=element('div','task'),run=step.state==='inProgress',bad=['failed','declined','interrupted'].includes(step.state)
-  line.append(element('span',run?'pending':bad?'bad':'ok',run?'⋯':bad?'!':'✓'),element('span',run?'shimmer':'',toolName(step)))
+  const line=element('div','task'),run=step.state==='inProgress',bad=['failed','declined','interrupted'].includes(step.state)||step.code!=null&&step.code!==0
+  line.append(taskBadge(run?'pending':bad?'bad':'ok',step.itemId),element('span',run?'shimmer':'',toolName(step)))
   if(step.ms!=null)line.append(element('small','',(step.ms/1000).toFixed(1)+'s'))
   d.append(line)
   if(bad&&step.failure)d.append(element('div','toolFailure',step.failure))
@@ -530,9 +553,9 @@ function row(r){
   }
  }else if(r.type==='checklist'){
   if(r.text)e.append(element('div','',r.text))
-  for(const step of r.plan){
+  for(const [ordinal,step] of r.plan.entries()){
    const line=element('div','task')
-   line.append(element('span',step.status==='completed'?'ok':step.status==='failed'?'bad':'',({completed:'✓',failed:'×',inProgress:'◉'})[step.status]||'○'),element('span','',step.step))
+   line.append(taskBadge(({completed:'ok',failed:'bad',inProgress:'pending'})[step.status]||'idle',r.itemId+'-'+ordinal),element('span','',step.step))
    e.append(line)
   }
  }else e.textContent=r.text
@@ -560,6 +583,7 @@ function renderRows(rows,switched=false){
    markdown(body,step.text);old.snapshot=data;continue
   }
   const fresh=group[0].type==='tool'?steps(group,index-1>lastUser,live):row(group[0])
+  if(step.type==='tool'||step.type==='checklist')animateTaskChanges(old,fresh)
   if(live)fresh.querySelector('.activityText').style.animationDelay=-(performance.now()%2000)+'ms'
   if(old?.dataset.step===step.itemId&&step.type==='teamOutput'&&old){
    for(const cls of ['teamOutputSteps','fullOutput'])if(old.querySelector('.'+cls+'[open]'))fresh.querySelector('.'+cls)?.setAttribute('open','')

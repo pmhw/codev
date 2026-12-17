@@ -521,3 +521,31 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .activitySummary .stepTotal{font-size:12px;color:var(--muted)}
 .steps>summary.activitySummary:after{margin:0 3px;justify-self:start}
 .activitySummary:hover .stepTotal{color:var(--blue)}
+
+/* Execution status · fixed geometry keeps long filenames aligned. */
+.task .taskBadge{
+ --tone:#92a2bb;
+ position:relative;display:inline-grid;place-items:center;align-self:flex-start;
+ margin-top:calc(.835em - 8px);width:16px;height:16px;flex:0 0 16px;
+ color:var(--tone);border-radius:50%;overflow:hidden;
+ background:linear-gradient(155deg,#ffffff14,transparent 65%),color-mix(in srgb,var(--tone) 10%,transparent);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 44%,transparent),inset 0 1px #ffffff30;
+}
+.taskBadge svg{width:100%;height:100%;stroke-width:2.1}
+.task .taskBadge.ok{--tone:#71e2bd;color:#a5ffdf;background:linear-gradient(150deg,#428b79,#1d534b 65%,#173e3b)}
+.task .taskBadge.bad{--tone:#ff927f;color:#ffb7ab}
+.task .taskBadge.pending{--tone:#94b9ff;color:#bfd6ff}
+.task .taskBadge.idle{opacity:.64}
+@media(prefers-reduced-motion:no-preference){
+ .taskBadge.pending svg{animation:cvOrbit 1100ms linear var(--phase,0ms) infinite}
+ .taskBadge.settle{animation:cvSettle 430ms cubic-bezier(.22,.75,.3,1) var(--phase,0ms) backwards}
+ .taskBadge.ok.settle path{stroke-dasharray:1;animation:cvTrace 320ms ease-out var(--phase,0ms) backwards}
+ .taskBadge.ok.settle:after,.task:hover .taskBadge.ok:not(.settle):after{
+  content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 28%,#eafffa77 50%,transparent 72%);
+  animation:cvGlint 640ms ease-in-out var(--phase,0ms) both;pointer-events:none
+ }
+}
+@keyframes cvOrbit{to{transform:rotate(360deg)}}
+@keyframes cvSettle{0%{transform:scale(.78);opacity:.5}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+@keyframes cvTrace{0%,12%{stroke-dashoffset:1}100%{stroke-dashoffset:0}}
+@keyframes cvGlint{0%,24%{transform:translateX(-100%);opacity:0}54%{opacity:1}100%{transform:translateX(100%);opacity:0}}
