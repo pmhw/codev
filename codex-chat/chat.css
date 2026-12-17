@@ -549,3 +549,19 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 @keyframes cvSettle{0%{transform:scale(.78);opacity:.5}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
 @keyframes cvTrace{0%,12%{stroke-dashoffset:1}100%{stroke-dashoffset:0}}
 @keyframes cvGlint{0%,24%{transform:translateX(-100%);opacity:0}54%{opacity:1}100%{transform:translateX(100%);opacity:0}}
+
+/* Turn navigation stays outside the scrolling transcript. */
+#threadBody{display:flex;position:relative;flex:1;min-height:0;isolation:isolate}
+#threadBody:has(#turnRail:not([hidden])) #log{padding-left:max(6px,calc(var(--gutter) - 10px))}
+#turnRail{width:22px;flex:none;align-self:flex-start;position:relative;margin-top:12px;max-height:calc(100% - 24px);overflow:auto;scrollbar-width:none;overscroll-behavior:contain}
+#turnRail .turnTick{display:flex;width:100%;min-width:0;height:19px;border-radius:4px;background:none;justify-content:flex-start;padding-left:6px}
+.turnTick:before{content:"";width:7px;height:2px;background:var(--muted);opacity:.36;border-radius:3px;transition:width .18s ease,opacity .16s,background .16s}
+.turnTick[aria-current]:before{background:var(--blue);opacity:1;width:12px;height:3px}
+.turnTick:has(+ .turnTick:hover):before,.turnTick:hover+.turnTick:before{width:10px;opacity:.7}
+.turnTick:is(:hover,:focus-visible):before{width:15px;opacity:1;background:var(--ink)}
+.turnTick:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}
+#turnPreview{position:absolute;z-index:3;left:27px;width:max-content;max-width:min(305px,calc(100% - 50px));padding:9px 13px;border-radius:10px;border:1px solid var(--edge,#383847);background:var(--card,#21212b);box-shadow:0 5px 22px #0004;pointer-events:none;opacity:0;transform:translateX(-5px);transition:opacity .14s,transform .17s ease-out,top .14s ease-out}
+#turnPreview.visible{opacity:1;transform:none}
+#turnPreview small{display:block;color:var(--blue);font-size:11px;font-variant-numeric:tabular-nums}
+#turnPreview span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){#turnPreview,.turnTick:before{transition:none}}

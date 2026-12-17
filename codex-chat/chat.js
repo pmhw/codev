@@ -265,7 +265,7 @@ function toolName(s){
  }
  return [labels[s.action]||labels[s.tool],s.label,s.files?.map(x=>x.split(/[\\/]/).pop()).join(', ')].filter(Boolean).join(' · ')||t('调用工具','Use tool')
 }
-const folded=new Set(),openedCommands=new Set()
+const openedCommands=new Set()
 function elapsed(ms){
  const sec=Math.max(0,Math.round(ms/1000))
  return sec<60?sec+'s':Math.floor(sec/60)+'m '+sec%60+'s'
@@ -395,16 +395,15 @@ function animateTaskChanges(old,fresh){
   el.classList.add('settle')
  }
 }
-function steps(group,recent,live){
- const first=group[0],key=tabKey+'-'+first.itemId
+function steps(group,live){
+ const first=group[0],key=JSON.stringify([tabKey,session,first.itemId])
  const d=element('details','steps'),s=element('summary',''),active=group.some(x=>x.state==='inProgress'),errors=group.filter(x=>['failed','declined','interrupted'].includes(x.state)||x.code!=null&&x.code!==0)
- const auto=(active&&!service)||recent&&group.some(x=>x.tool==='commandExecution'||x.tool==='imageView')
- d.open=expanded.has(key)||auto&&!folded.has(key)
+ d.open=expanded.has(key)
  s.onclick=e=>{
   e.preventDefault();d.open=!d.open
-  if(d.open){expanded.add(key);folded.delete(key)}else{expanded.delete(key);folded.add(key)}
+  if(d.open)expanded.add(key);else expanded.delete(key)
  }
- const describe=service&&!workflow
+ const describe=service&&!workflow||group.some(x=>x.tool==='commandExecution'&&x.state==='inProgress')
  if(describe){
   const text=activityText(group,live)
   const activity=element('span','activityText'+(live?' shimmer':''),text)
@@ -580,7 +579,6 @@ function renderRows(rows,switched=false){
  }
  if(switched||previousKey!==tabKey||log.querySelector('.empty')){log.replaceChildren();previousKey=tabKey}
  notice?.remove()
- const lastUser=parts.findLastIndex(group=>group[0].type==='user')
  let index=0
  for(const group of parts){
   const live=!!service&&!workflow&&working&&index===parts.length-1&&group[0].type==='tool'
@@ -592,7 +590,7 @@ function renderRows(rows,switched=false){
    if(!body){body=element('div','prose');old.append(body)}
    markdown(body,step.text);old.snapshot=data;continue
   }
-  const fresh=group[0].type==='tool'?steps(group,index-1>lastUser,live):row(group[0])
+  const fresh=group[0].type==='tool'?steps(group,live):row(group[0])
   if(step.type==='tool'||step.type==='checklist')animateTaskChanges(old,fresh)
   if(live)fresh.querySelector('.activityText').style.animationDelay=-(performance.now()%2000)+'ms'
   if(old?.dataset.step===step.itemId&&step.type==='teamOutput'&&old){
@@ -626,6 +624,8 @@ function stream(m){
  requestAnimationFrame(()=>{
   scheduled=false;if(!working)return
   renderRows(visibleRows)
+  if(m.row?.type==='user'||m.type==='user')updateTurns()
+  syncTurns()
   const last=visibleRows.at(-1)
   status(last?.type==='teamOutput'?'':last?.type==='tool'?t('正在处理…','Working…'):last?.text?'':t('正在思考…','Thinking…'))
   scroll()
@@ -641,19 +641,112 @@ function cancelReturn(){
  stick=log.scrollHeight-log.scrollTop-log.clientHeight<8
  $('down').hidden=stick
 }
-function returnToLatest(){
+const rail=$('turnRail'),preview=$('turnPreview')
+rail.setAttribute('aria-label',t('本次对话历史','Conversation history'))
+let turns=[],currentTurn=-1,railFrame=0,selectedTurn=null
+function syncTurns(){
+ if(railFrame||!turns.length)return
+ railFrame=requestAnimationFrame(()=>{
+  railFrame=0
+  if(!turns.length)return
+  const top=log.getBoundingClientRect().top+30
+  let lo=0,hi=turns.length
+  while(lo<hi){
+   const mid=(lo+hi)>>1
+   if(turns[mid].getBoundingClientRect().top<=top)lo=mid+1
+   else hi=mid
+  }
+  const atEnd=log.scrollHeight-log.clientHeight-log.scrollTop<2
+  if(!atEnd)selectedTurn=null
+  const index=atEnd?(selectedTurn??turns.length-1):Math.max(0,lo-1)
+  if(currentTurn===index)return
+  rail.children[currentTurn]?.removeAttribute('aria-current')
+  currentTurn=index
+  const btn=rail.children[index]
+  btn.setAttribute('aria-current','location')
+  if(!rail.matches(':focus-within')){
+   rail.querySelector('[tabindex="0"]')?.setAttribute('tabindex','-1')
+   btn.tabIndex=0
+   if(!rail.matches(':hover'))revealTick(btn)
+  }
+ })
+}
+function revealTick(btn){
+ const y=btn.offsetTop-rail.scrollTop
+ if(y<0||y+btn.offsetHeight>rail.clientHeight)rail.scrollTop=btn.offsetTop-(rail.clientHeight-btn.offsetHeight)/2
+}
+function hidePreview(){preview.classList.remove('visible')}
+function showPreview(btn){
+ const i=Number(btn.dataset.turn)
+ preview.firstElementChild.textContent=t('提问 ','Prompt ')+(i+1)+' / '+turns.length
+ preview.lastElementChild.textContent=btn.dataset.label
+ const y=btn.offsetTop-rail.scrollTop+rail.offsetTop+btn.offsetHeight/2
+ preview.style.top=Math.max(4,Math.min(y-preview.offsetHeight/2,log.clientHeight-preview.offsetHeight-4))+'px'
+ preview.classList.add('visible')
+}
+function updateTurns(){
+ const nodes=[...log.querySelectorAll(':scope > .user')]
+ if(nodes.length===turns.length&&nodes.every((el,i)=>el===turns[i]))return
+ turns=nodes
+ selectedTurn=null
+ currentTurn=-1
+ hidePreview()
+ rail.hidden=nodes.length<2
+ rail.replaceChildren()
+ if(rail.hidden){turns=[];return}
+ nodes.forEach((node,i)=>{
+  const label=(node.querySelector('.userText')?.textContent||node.querySelector('.mentions')?.textContent||t('图片','Image')).replace(/\s+/g,' ').trim().slice(0,180)
+  const btn=element('button','turnTick')
+  btn.dataset.turn=i
+  btn.dataset.label=label
+  btn.tabIndex=i===0?0:-1
+  btn.setAttribute('aria-label',(i+1)+'. '+label)
+  btn.onpointerenter=()=>showPreview(btn)
+  btn.onfocus=()=>{revealTick(btn);showPreview(btn)}
+  btn.onclick=()=>{hidePreview();returnToLatest(node)}
+  rail.append(btn)
+ })
+ syncTurns()
+}
+rail.onpointerleave=()=>{hidePreview();if(!rail.matches(':focus-within')&&rail.children[currentTurn])revealTick(rail.children[currentTurn])}
+rail.onfocusout=hidePreview
+rail.onscroll=()=>{const btn=rail.querySelector(':hover')||rail.querySelector(':focus-visible');if(btn)showPreview(btn);else hidePreview()}
+rail.onkeydown=e=>{
+ if(e.key==='Escape'){hidePreview();return}
+ const i=Number(e.target.dataset.turn)
+ const target=({ArrowUp:i-1,ArrowDown:i+1,Home:0,End:turns.length-1})[e.key]
+ if(target==null)return
+ e.preventDefault()
+ const next=rail.children[Math.max(0,Math.min(turns.length-1,target))]
+ rail.querySelector('[tabindex="0"]')?.setAttribute('tabindex','-1')
+ next.tabIndex=0
+ next.focus({preventScroll:true})
+}
+function returnToLatest(target=null){
  cancelReturn()
- stick=true
- $('down').hidden=true
+ selectedTurn=null
+ stick=!target
+ $('down').hidden=stick
  const from=log.scrollTop,start=performance.now()
- const distance=log.scrollHeight-log.clientHeight-from
- if(reducedMotion.matches||distance<8){scroll();return}
+ const destination=()=>target?Math.max(0,Math.min(log.scrollHeight-log.clientHeight,log.scrollTop+target.getBoundingClientRect().top-log.getBoundingClientRect().top-16)):log.scrollHeight-log.clientHeight
+ const distance=Math.abs(destination()-from)
+ function finish(){
+  scrollFrame=0
+  if(target&&turns.includes(target))selectedTurn=turns.indexOf(target)
+  stick=log.scrollHeight-log.clientHeight-log.scrollTop<8
+  $('down').hidden=stick
+  rememberReadingPoint()
+  syncTurns()
+  if(target?.isConnected&&!reducedMotion.matches)target.animate([{opacity:.65},{opacity:1}],{duration:280,easing:'ease-out'})
+ }
+ if(reducedMotion.matches||distance<8){log.scrollTop=destination();finish();return}
  const duration=Math.min(460,220+distance*.055)
  function tick(now){
   const fraction=Math.min(1,Math.max(0,(now-start)/duration))
-  const bottom=log.scrollHeight-log.clientHeight
+  if(target&&!target.isConnected){cancelReturn();return}
+  const bottom=destination()
   log.scrollTop=bottom-(bottom-from)*Math.pow(1-fraction,3)
-  scrollFrame=fraction<1?requestAnimationFrame(tick):0
+  if(fraction<1)scrollFrame=requestAnimationFrame(tick);else finish()
  }
  scrollFrame=requestAnimationFrame(tick)
 }
@@ -672,6 +765,7 @@ function rememberReadingPoint(){
  anchor=row?{row,offset:row.getBoundingClientRect().top-rect.top}:null
 }
 function onViewportChange(){
+ hidePreview();syncTurns()
  if(!log.clientWidth||!log.clientHeight)return
  viewWidth=log.clientWidth;viewHeight=log.clientHeight
  if(stick)scroll()
@@ -686,6 +780,7 @@ function onViewportChange(){
 }
 new ResizeObserver(onViewportChange).observe(log)
 log.onscroll=()=>{
+ syncTurns()
  if(scrollFrame)return
  if(viewWidth!==log.clientWidth||viewHeight!==log.clientHeight)return
  stick=log.scrollHeight-log.scrollTop-log.clientHeight<8
@@ -975,6 +1070,7 @@ function show(m){
   block.append(i,element('b','',m.name),text,btn);log.append(block)
  }
  if(m.rows.length)renderRows(m.rows,switched);files(m.attached)
+ updateTurns();syncTurns()
  if(workflow)workflowProgress(m.rows)
  if(!stick)log.scrollTop=switched?positions[tabKey]:prev
  const liveTools=service&&!workflow&&working&&m.rows.findLast(r=>r.type==='tool'||r.text)?.type==='tool'
