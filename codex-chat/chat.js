@@ -29,6 +29,7 @@ $('mode').title=t('Agent 可编辑项目，Plan 先规划，Ask 只读','Agent e
 $('model').title=t('选择模型','Choose model')
 draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Ctrl + V to paste an image')
 let session,submitting=false,working=false,external=false,models=[],selection='',liveId,liveNode,notice,stick=true
+let standalone=false,dragTab,queuedTabs
 let tabKey,service='',workflow=''
 const state=api.getState()||{},drafts=state.drafts||{},prefs=state.prefs||{},positions={}
 const enableEdits=element('button','enableEdits',t('切换到 Agent 修改项目','Switch to Agent to edit'))
@@ -87,9 +88,14 @@ for(const [key,label] of Object.entries(palettes)){
  $('menu').append(btn)
 }
 setPalette('violet')
+function tabState(key){
+ return {key,draft:key===tabKey?draft.value:drafts[key]||'',pref:prefs[key],
+  position:key===tabKey?(stick?null:log.scrollTop):positions[key],sent:submittedDrafts.get(key)}
+}
 function remember(){
  if(tabKey)prefs[tabKey]={intent:intent.value,model:selection,mode:$('mode').value,effort:strength}
  api.setState({drafts,prefs})
+ if(standalone&&tabKey)post('floatState',tabState(tabKey))
 }
 function element(type,cls,text){const e=document.createElement(type);e.className=cls;if(text)e.textContent=text;return e}
 function action(key,fn){let b=element('button','');icon(b,key);title(b,key);b.onclick=fn;return b}
@@ -988,7 +994,63 @@ function workflowProgress(rows){
   title.append(count)
  }
 }
+function detachable(pick,key){
+ const label=t('拖出标签栏，在独立窗口中打开 · Alt + 单击','Drag out of the tab bar to open a window · Alt + click')
+ pick.title+='\n'+label
+ const open=()=>{
+  if([...requests.values()].includes(key)||key===tabKey&&composing)return
+  post('detach',tabState(key))
+ }
+ let suppress=false
+ pick.onclick=e=>{if(suppress)return;if(e.altKey)open();else post('select',{key})}
+ pick.onkeydown=e=>{if(e.altKey&&e.key==='Enter'){e.preventDefault();open()}}
+ pick.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||dragTab)return
+  const start=e.currentTarget.getBoundingClientRect(),bar=$('tabs').getBoundingClientRect()
+  const outside=ev=>ev.clientY<bar.top-16||ev.clientY>bar.bottom+16||ev.clientX<-8||ev.clientX>innerWidth+8
+  let ghost
+  const move=ev=>{
+   if(ev.pointerId!==e.pointerId)return
+   if(!ghost&&Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<8)return
+   if(!ghost){
+    ghost=element('div','tabPreview')
+    ghost.append(glyph('external'),element('span','',pick.querySelector('span').textContent))
+    document.body.append(ghost);pick.classList.add('dragging')
+   }
+   ghost.classList.toggle('release',outside(ev))
+   ghost.lastChild.textContent=outside(ev)?t('松开后在独立窗口打开','Release to open a window'):pick.querySelector('span').textContent
+   ghost.style.left=Math.max(4,Math.min(innerWidth-ghost.offsetWidth-4,ev.clientX-(e.clientX-start.left)))+'px'
+   ghost.style.top=Math.max(4,Math.min(innerHeight-ghost.offsetHeight-4,ev.clientY+12))+'px'
+  }
+  function end(ev){
+   if(!dragTab||ev.pointerId!=null&&ev.pointerId!==e.pointerId)return
+   dragTab=null
+   pick.onpointermove=pick.onpointerup=pick.onpointercancel=pick.onlostpointercapture=null
+   window.removeEventListener('keydown',cancel,true)
+   window.removeEventListener('blur',end)
+   if(pick.hasPointerCapture(e.pointerId))pick.releasePointerCapture(e.pointerId)
+   if(ghost){
+    ghost.remove();pick.classList.remove('dragging')
+    suppress=true;setTimeout(()=>suppress=false,0)
+    if(ev.type==='pointerup'&&outside(ev))open()
+   }
+   if(queuedTabs){const pending=queuedTabs;queuedTabs=null;setTimeout(()=>{if(!dragTab&&pending===lastTabs)drawTabs(pending)},0)}
+  }
+  function cancel(ev){if(ev.key==='Escape'){ev.preventDefault();end(ev)}}
+  pick.setPointerCapture(e.pointerId);dragTab=key
+  pick.onpointermove=move;pick.onpointerup=pick.onpointercancel=pick.onlostpointercapture=end
+  window.addEventListener('keydown',cancel,true);window.addEventListener('blur',end)
+ }
+}
+let lastTabs,positionTimer
+log.addEventListener('scroll',()=>{
+ if(!standalone)return
+ clearTimeout(positionTimer)
+ positionTimer=setTimeout(()=>post('floatState',tabState(tabKey)),180)
+},{passive:true})
 function drawTabs(m){
+ lastTabs=m
+ if(dragTab){queuedTabs=m;return}
  const bar=$('tabs'),prev=bar.scrollLeft
  const changed=bar.dataset.active!==m.current
  bar.dataset.active=m.current;bar.classList.toggle('many',m.tabs.length>=3)
@@ -1010,6 +1072,7 @@ function drawTabs(m){
   pick.onclick=()=>post('select',{key:item.key})
   box.append(pick)
   if(!home){
+   detachable(pick,item.key)
    const close=action('x',()=>post('dismiss',{key:item.key}))
    close.title=t('关闭标签，保留历史对话','Close tab, keep history')
    close.setAttribute('aria-label',close.title);box.append(close)
@@ -1250,6 +1313,21 @@ function send(approvedPlan){
  post('send',{id:session,intent:intent.value,text:draft.value,model:$('model').value,effort:strength,planning:!workflow&&$('mode').value==='plan',approvedPlan,readOnly:$('mode').value!=='agent'})
 }
 window.addEventListener('message',({data:m})=>{
+ if(m.kind==='floatState'){
+  drafts[m.key]=m.draft||''
+  if(m.pref)prefs[m.key]=m.pref
+  positions[m.key]=m.position
+  if(m.sent!==undefined)submittedDrafts.set(m.key,m.sent);else submittedDrafts.delete(m.key)
+  api.setState({drafts,prefs})
+  if(m.standalone&&!standalone){
+   standalone=true;document.body.classList.add('detached')
+   const dock=element('button','returnChat')
+   dock.append(glyph('panel'),element('span','',t('移回侧栏','Move to sidebar')))
+   dock.onclick=()=>post('dock')
+   $('tabs').replaceChildren(dock)
+  }
+  return
+ }
  if(m.kind==='chatPalette'){setPalette(m.value);return}
  if(m.kind==='imageData'){
   inflight.delete(m.ref);cached.set(m.ref,m.src)
@@ -1295,7 +1373,7 @@ window.addEventListener('message',({data:m})=>{
  }
  if(m.kind==='tabs'){drawTabs(m);return}
  if(m.kind==='preferences'&&m.key===tabKey){selection=m.model;strength=m.effort||'';$('mode').value=m.mode;modelOptions();remember();return}
- if(m.kind==='session'){show(m);return}
+ if(m.kind==='session'){show(m);if(standalone)remember();return}
  if(m.kind==='accepted'){
   const sent=submittedDrafts.get(m.key)
   submittedDrafts.delete(m.key)

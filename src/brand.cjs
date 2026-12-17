@@ -4,7 +4,7 @@ const product=JSON.parse(fs.readFileSync(prod))
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
 function transform(name,fn){
  const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
- if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)))return
+ if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)&&src.includes(commitCss)))return
  const patched=fn(src)
  if(patched===src)throw Error('Unsupported editor: '+name)
  fs.writeFileSync(file,patched)
@@ -42,6 +42,13 @@ function installDividerWheel(doc){
 
  bar._register({dispose:installDividerWheel(doc)})
  const run=(...args)=>commands.executeCommand(...args)
+ const commitMenu=e=>{
+  if(!e.target.closest?.('.scm-editor-toolbar .action-label.codicon-sparkle'))return
+  e.preventDefault();e.stopImmediatePropagation()
+  void run('codev.chooseCommitModel')
+ }
+ doc.addEventListener('contextmenu',commitMenu,true)
+ bar._register({dispose:()=>doc.removeEventListener('contextmenu',commitMenu,true)})
  const logo=bar.appIcon||doc.createElement('button')
  if(!bar.appIcon)bar.leftContent.prepend(logo)
  logo.classList.add('codev-title-update','codev-left')
@@ -463,7 +470,7 @@ function installDividerWheel(doc){
   logo.classList.toggle('available',!!info.newer)
   const state=busy?info.phase==='restart'?t('即将重启并恢复窗口','Restarting and restoring windows'):info.phase==='extract'?t('正在校验并解压','Verifying and extracting'):t('正在下载更新','Downloading update')
    :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成，点击图标重试','Click the icon to retry'):info.newer?t('发现新版，点击图标更新','Click the icon to update'):!valid?t('点击图标重试','Click the icon to retry'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
-  label.textContent=info.restartRequired&&!busy&&!checking&&!info.newer&&!info.failed
+  label.textContent=busy&&info.detail?info.detail:info.restartRequired&&!busy&&!checking&&!info.newer&&!info.failed
    ?t('当前窗口 v','Window v')+info.running+t('，完全退出后重启生效',' · Quit and restart to apply'):state
   badge.textContent=busy?t('更新中','Updating'):'GitHub'
   meter.hidden=!(busy||checking);number.textContent=busy?pct+'%':''
@@ -600,7 +607,16 @@ dialog.codev-provider{box-sizing:border-box;position:fixed;inset:0;margin:auto;w
 @keyframes cv-pulse{50%{opacity:.62}}
 @keyframes cv-shimmer{from{background-position:200% 0}to{background-position:-20% 0}}
 `
-transform(css,s=>s.includes('codev-title-update')?s+cardCss:s+cardCss+`
+const commitCss=`
+.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle{position:relative;color:var(--vscode-progressBar-background,#a9a6ff)!important}
+.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle::before{content:""!important;position:absolute;inset:0;margin:auto;width:6px;height:6px;border-radius:1.5px;background:currentColor}
+.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;box-sizing:border-box;border:1.5px solid color-mix(in srgb,currentColor 24%,transparent);border-top-color:currentColor;border-right-color:currentColor;border-radius:50%;pointer-events:none;animation:cv-commit-spin 1s linear infinite}
+.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle:hover{color:var(--vscode-foreground)!important}
+@keyframes cv-commit-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle::after{animation:none}}
+.monaco-workbench.monaco-reduce-motion .scm-editor-toolbar .action-label.codicon-stop-circle::after{animation:none}
+`
+transform(css,s=>s.includes('codev-title-update')?s+(s.includes(cardCss)?'':cardCss)+commitCss:s+cardCss+commitCss+`
 .monaco-workbench .part.titlebar .codev-title-update{background:transparent url("../../media/code-icon.svg") center/28px 28px no-repeat!important;border:0!important;position:relative;z-index:5;cursor:pointer!important;width:40px!important;height:100%;padding:0;flex:none;order:-1;-webkit-app-region:no-drag!important}
 .monaco-workbench .part.titlebar .codev-title-update.codev-left{background-size:24px 24px!important}
 .monaco-workbench .part.titlebar .codev-title-update:hover{background-color:#878bd023!important}

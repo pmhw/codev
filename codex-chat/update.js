@@ -41,6 +41,45 @@ async function download(file,dest,report,signal){
  }finally{await handle.close()}
  if(n!==file.size||'sha256:'+hash.digest('hex')!==file.digest)throw Error('SHA-256 mismatch')
 }
+async function prepare({release,file,current,latest,app,temp,signal,report}){
+ const win=process.platform==='win32',stage=p.join(temp,'stage')
+ const exec=require('util').promisify(cp.execFile)
+ const {selectDelta,assemble}=require('./delta')
+ const patch=selectDelta(release,file,current)
+ const validate=async()=>{
+  const payload=win?stage:p.join(stage,'Codev.app/Contents/Resources')
+  const pkg=JSON.parse(await fs.promises.readFile(p.join(payload,'codex-chat/package.json'),'utf8'))
+  if(pkg.version!==latest||pkg.name!=='codex-chat'||pkg.publisher!=='codev')throw Error('Version mismatch')
+  await fs.promises.access(p.join(payload,win?'engine/VSCodium.exe':'VSCodium.app'))
+  if(!win)await exec('/usr/bin/codesign',['--verify',p.join(stage,'Codev.app')],{signal})
+ }
+ if(patch){
+  try{
+   const dest=p.join(temp,'update.gz')
+   report('delta',0,patch)
+   await download(patch,dest,n=>report('delta',Math.floor(n*.55),patch),signal)
+   signal.throwIfAborted()
+   if(!win)await fs.promises.mkdir(stage)
+   await assemble(dest,app,win?stage:p.join(stage,'Codev.app'),current,latest,signal,
+    n=>report('assemble',55+Math.floor(n*.39),patch))
+   await validate()
+   return 'delta'
+  }catch(e){
+   signal.throwIfAborted()
+   if(['ENOSPC','EACCES','EPERM'].includes(e.code))throw e
+   console.warn('Codev incremental update failed, using full package',e.message)
+   await fs.promises.rm(stage,{force:true,recursive:true,maxRetries:3})
+  }
+ }
+ const zip=p.join(temp,'desktop.zip')
+ await fs.promises.mkdir(stage)
+ report('download',0,file)
+ await download(file,zip,n=>report('download',Math.floor(n*.9),file),signal)
+ report('extract',94,file)
+ await exec(win?p.join(process.env.SystemRoot,'System32','tar.exe'):'/usr/bin/ditto',win?['-xf',zip,'-C',stage]:['-x','-k',zip,stage],{windowsHide:true,signal})
+ await validate()
+ return 'full'
+}
 function alive(pid){
  if(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647)return false
  try{process.kill(pid,0);return true}catch(e){return e.code!=='ESRCH'}
@@ -138,25 +177,26 @@ function updater(ctx,blocked,save){
    if(!syncVersion())return
    if(!fs.existsSync(p.join(app,win?'Codev.exe':'Contents/MacOS/Codev')))throw Error('Codev installation not found')
    temp=fs.mkdtempSync(p.join(p.dirname(app),'.codev-update-'))
-   const zip=p.join(temp,'desktop.zip'),stage=p.join(temp,'stage')
-   fs.mkdirSync(stage)
    await v.window.withProgress({location:v.ProgressLocation.Notification,title:t('正在更新 Codev ','Updating Codev ')+latest,cancellable:true},async(progress,cancel)=>{
     const controller=new AbortController()
     cancel.onCancellationRequested(()=>controller.abort())
-    let prev=0;status.percent=0;status.phase="download";emit()
-    await download(file,zip,n=>{status.percent=Math.floor(n*.9);owns.update('download',status.percent);emit();progress.report({increment:(n-prev)*.9,message:status.percent+'%'});prev=n},AbortSignal.any([controller.signal,AbortSignal.timeout(1200000)]))
-    status.percent=94;status.phase='extract';owns.update('extract',94);emit()
-    progress.report({increment:4,message:t('正在验证并解压','Verifying and extracting')})
-    const exec=require('util').promisify(cp.execFile)
-    await exec(win?p.join(process.env.SystemRoot,'System32','tar.exe'):'/usr/bin/ditto',win?['-xf',zip,'-C',stage]:['-x','-k',zip,stage],{windowsHide:true})
-    const payload=win?stage:p.join(stage,'Codev.app/Contents/Resources')
-    if(JSON.parse(fs.readFileSync(p.join(payload,'codex-chat/package.json'))).version!==latest)throw Error('Version mismatch')
-    if(!fs.existsSync(p.join(payload,win?'engine/VSCodium.exe':'VSCodium.app')))throw Error('Missing editor')
+    let prev=0
+    const labels={delta:t('增量下载','Incremental download'),assemble:t('正在组装并校验','Rebuilding and verifying'),
+     download:t('完整包下载','Full download'),extract:t('正在验证并解压','Verifying and extracting')}
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(1200000)])
+    await prepare({release,file,current,latest,app,temp,signal,report(phase,percent,asset){
+     if(status.percent===percent&&status.phase===phase)return
+     status.percent=percent;status.phase=phase
+     status.detail=labels[phase]+' · '+(asset.size/1048576).toFixed(1)+' MB'
+     owns.update(phase,percent);emit()
+     progress.report({increment:percent-prev,message:status.detail+' · '+percent+'%'})
+     prev=percent
+    }})
     if(controller.signal.aborted)throw Error(t('已取消','Cancelled'))
     if(!syncVersion())return
     if(unsafe())throw Error(t('请先保存文件、处理草稿并等待任务结束，再点击更新。','Save all files, resolve drafts and finish tasks before updating.'))
     await save()
-    status.percent=100;status.phase="restart";emit()
+    status.detail=null;status.percent=100;status.phase="restart";emit()
     progress.report({increment:6,message:t('即将重启并恢复窗口','Restarting and restoring windows')})
     await new Promise(r=>setTimeout(r,1800))
     if(controller.signal.aborted||unsafe())throw Error(t('已暂缓更新','Update deferred'))
@@ -196,7 +236,7 @@ function updater(ctx,blocked,save){
     try{owns.release()}catch(e){console.warn('Codev update lock',e.message)}
     if(temp)fs.promises.rm(temp,{recursive:true,force:true,maxRetries:5}).catch(e=>console.warn('Codev update cleanup',e.message))
    }
-   status.phase=null;status.percent=null;checking=false;last=status.newer&&!v.window.state.focused?0:Date.now();emit()
+   status.detail=null;status.phase=null;status.percent=null;checking=false;last=status.newer&&!v.window.state.focused?0:Date.now();emit()
   }
  }
  const pulse=setInterval(heartbeat,2000),initial=setTimeout(()=>check(false),3000),timer=setInterval(()=>check(false),4*3600000)
@@ -204,4 +244,4 @@ function updater(ctx,blocked,save){
  ctx.subscriptions.push(changed,v.commands.registerCommand('codev.version',()=>version()),v.commands.registerCommand('codev.update',()=>check(true)),v.window.onDidChangeWindowState(s=>{if(s.focused&&Date.now()-last>1800000)check(false)}),{dispose(){clearTimeout(initial);clearInterval(timer);clearInterval(pulse);fs.rmSync(marker,{force:true})}})
  return {version,changed}
 }
-module.exports={updater,parse,download,installedVersion,acquire,lockInfo}
+module.exports={updater,parse,download,installedVersion,acquire,lockInfo,prepare}

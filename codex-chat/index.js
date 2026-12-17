@@ -20,11 +20,18 @@ function activate(ctx){
  const snippets=require('./snippets')
  const candidates=new Map()
  const describe=a=>a.attached.map(x=>x.snippet?{name:x.name,code:{id:x.snippet.id,raw:x.snippet.raw,count:x.snippet.count,linked:!!x.snippet.source}}:gallery.describe(x))
- const present=a=>{if(current===a.key)tell('attachments',{key:a.key,items:describe(a)});strip()}
+ const present=a=>{if(displayed(a.key))tell('attachments',{key:a.key,items:describe(a)});strip()}
 
  let lastRoute,view,reader,ready=false,models=[],pending=[],current='home',initializing=false,sequence=0,projects=[],disposed=false
  const tabs=new Map(),auto=()=>!!folder()&&v.workspace.getConfiguration('codev.chat').get('autoFollow',true)
- const tell=(kind,data={})=>{if(ready)view?.webview.postMessage({kind,...data})}
+ const floats=new Map()
+ const displayed=key=>current===key||floats.has(key)
+ const tell=(kind,data={})=>{
+  const message={kind,...data},target=floats.get(data.key)
+  if(target){if(target.ready)target.panel.webview.postMessage(message);return}
+  if(ready)view?.webview.postMessage(message)
+  if(['models','chatPalette','imageData'].includes(kind))for(const slot of floats.values())if(slot.ready)slot.panel.webview.postMessage(message)
+ }
  const get=async(method,args)=>{if(!reader||reader.closed)reader=new Server();return reader.request(method,args)}
  const apiContext=require('./provider-context')
  const providerChat=require('./provider-chat'),library=require('./team-library')(ctx)
@@ -37,13 +44,14 @@ function activate(ctx){
  }
  const apiOption=id=>apiModels().find(x=>x.id===id)
  function switchService(a,m){
-  if(a.busy||a.key!==current)return
+  if(a.busy||!displayed(a.key))return
   const opt=apiOption(m.model)
   if(!opt&&!models.some(x=>x.id===m.model))throw Error(tr('模型已停用，请重新选择。','Model unavailable. Choose again.'))
   if((a.provider||'')===(opt?.provider||''))return
   const next=make(crypto.randomUUID(),{cwd:a.cwd||folder()||'',projectId:a.projectId,model:m.model,provider:opt?.provider,
    name:opt?'API · '+opt.label:tr('新对话','New chat'),attached:a.attached,dirty:a.dirty})
   a.attached=[];a.dirty=false
+  if(floats.has(a.key)){retarget(a,next,true);show(next,true);save();return}
   tell('moveDraft',{from:a.key,to:next.key})
   select(next)
  }
@@ -137,7 +145,7 @@ function activate(ctx){
    }
    // Provider commands stream to expandable chat rows without opening an IDE terminal.
    if(phase!=='delta')show(a)
-   if(a.watch===job.id&&current===a.key)tell('commandDetail',{key:a.key,id:job.id,...info})
+   if(a.watch===job.id&&displayed(a.key))tell('commandDetail',{key:a.key,id:job.id,...info})
   }
   const question=a.rows.find(r=>r.itemId===a.turn)
   const progress=plan=>{if(question){const first=!question.agentPlan;question.agentPlan=plan;if(first)show(a)}}
@@ -208,7 +216,7 @@ function activate(ctx){
    }else if(m.readOnly===false)response.text=await providerAgent(a,agent,key,history,signal,response,m.text,context)
    else await providerChat.complete(agent,key,history,signal,chunk=>{
     response.text+=chunk
-    if(current===a.key)tell('delta',{key:a.key,id:response.itemId,text:chunk,type:'answer'})
+    if(displayed(a.key))tell('delta',{key:a.key,id:response.itemId,text:chunk,type:'answer'})
    })
    if(!response.text.trim())throw Error(tr('接口未返回文本','No text returned'))
    response.partial=false
@@ -240,7 +248,7 @@ function activate(ctx){
     a.rows=apiContext.retained(before)
     releasePictures(before.filter(r=>!a.rows.includes(r)))
    }
-   if(current!==a.key)a.unread=true
+   if(!displayed(a.key))a.unread=true
    show(a);save()
   }
  }
@@ -261,7 +269,7 @@ function activate(ctx){
    a.reviews??=new Map()
    a.reviews.set(id,{card:{...data,id},finish})
    signal?.addEventListener('abort',cancel,{once:true})
-   if(current!==a.key)a.unread=true
+   if(!displayed(a.key))a.unread=true
    show(a)
   })
   inlineJobs.set(id,()=>{inlineJobs.delete(id);return open()})
@@ -281,7 +289,7 @@ function activate(ctx){
   const auto={label:tr('$(sparkle) 自动识别与交付','$(sparkle) Auto route and deliver'),description:tr('根据任务类型匹配已保存的工作流','Match saved workflows to the requested deliverable'),workflow:{id:'@auto',name:tr('自动协作','Auto workflow')}}
   const normal={label:tr('$(comment) 返回普通对话','Return to regular chat')}
   const pick=await v.window.showQuickPick([...(a.workflow?[normal]:[]),auto,...options,edit],{title:tr('选择协作工作流','Choose a workflow')})
-  if(!pick||a.busy||!tabs.has(a.key)||current!==a.key)return
+  if(!pick||a.busy||!tabs.has(a.key)||!displayed(a.key))return
   if(pick===edit)return v.commands.executeCommand('codev.team')
   if(pick===normal&&a.attached.some(x=>x.shared))return fail(a,Error(tr('请先移除协作附件','Remove the workflow attachment first')))
   a.workflow=pick.workflow?.id
@@ -342,7 +350,7 @@ function activate(ctx){
      }else if(event.type==='delta'&&node){
       const chunk=event.text.slice(0,Math.max(0,32000-node.text.length))
       node.text+=chunk
-      if(current===a.key)tell('delta',{key:a.key,id:node.itemId,text:chunk,type:'teamOutput'})
+      if(displayed(a.key))tell('delta',{key:a.key,id:node.itemId,text:chunk,type:'teamOutput'})
      }else if(event.type==='preview'&&node){
       node.text=event.text;node.state='checking';show(a)
      }else if(event.type==='blocked'&&node){
@@ -403,21 +411,24 @@ function activate(ctx){
   return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
  function strip(){
-  tell('tabs',{current,tabs:[...tabs.values()].filter(a=>!a.folded||current===a.key||a.busy||a.dirty||a.attached.length||!find(a.origin)).map(a=>({key:a.key,name:a.name,workflow:a.workflow,cwd:a.cwd,busy:a.busy||a.external,dirty:a.dirty||a.attached.length>0,unread:a.unread}))})
+  tell('tabs',{current,tabs:[...tabs.values()].filter(a=>!floats.has(a.key)).filter(a=>!a.folded||displayed(a.key)||a.busy||a.dirty||a.attached.length||!find(a.origin)).map(a=>({key:a.key,name:a.name,workflow:a.workflow,cwd:a.cwd,busy:a.busy||a.external,dirty:a.dirty||a.attached.length>0,unread:a.unread}))})
  }
  function show(a,focus=false){
   if(!a||!tabs.has(a.key))return
-  if(a.key===current){
+  if(displayed(a.key)){
    a.unread=false
+   const slot=floats.get(a.key)
+   if(slot&&slot.panel.title!==a.name)slot.panel.title=a.name
    tell('session',{follow:a.queue?.snapshot(),review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
   }
   strip()
  }
  function select(a,focus=true){
   if(!a)return
+  if(floats.has(a.key))return floats.get(a.key).panel.reveal()
   a.folded=false;current=a.key;show(a,focus);save()
  }
- function fail(a,e){a.error=e.message||String(e);if(current===a.key)tell('failure',{text:a.error,key:a.key});else a.unread=true;strip()}
+ function fail(a,e){a.error=e.message||String(e);if(displayed(a.key))tell('failure',{text:a.error,key:a.key});else a.unread=true;strip()}
  async function loadProjects(){
   try{
    const data=[];let cursor=null
@@ -460,7 +471,7 @@ function activate(ctx){
     for(const turn of extra)seen.add(turn.id)
     rows.push({type:'linkedTurn',text:tr('分支记录 · 仅合并展示','Branch history · display only'),key:b.key})
     rows.push(...transcript({...thread,turns:extra},gallery,details))
-    if(!running(thread)&&extra.at(-1).status==='completed'&&b.key!==current&&!b.busy&&!b.dirty&&!b.attached.length)b.folded=true
+    if(!running(thread)&&extra.at(-1).status==='completed'&&!displayed(b.key)&&!b.busy&&!b.dirty&&!b.attached.length)b.folded=true
    }catch{b.folded=false}
   }
   if(rows.length)rows.push({type:'linkedTurn',text:tr('当前发送至原对话 · 分支内容不计入模型上下文','Sending to original · branch history is display only')})
@@ -589,7 +600,7 @@ function activate(ctx){
    let job=feed.jobs.get(id)
    if(!job){
     job={tail:'',wrote:false};feed.jobs.set(id,job)
-    if(current===a.key)feed.terminal.show(true)
+    if(displayed(a.key))feed.terminal.show(true)
     feed.write('\n❯ '+(detail.command||step?.command||'Codex')+'\n')
    }
    if(phase==='delta'){
@@ -634,7 +645,7 @@ function activate(ctx){
   cancelReviews(w)
   for(const r of a.rows)if(r.state==='inProgress')r.state='interrupted'
   a.busy=false;a.writer=null;a.turn=null;a.loading=false;a.epoch++
-  if(current!==a.key)a.unread=true
+  if(!displayed(a.key))a.unread=true
   if(err)a.error=err.message||String(err)
   if(a.feed?.jobs.size){a.feed.write(tr('\n[输出结束]\n','\n[Output ended]\n'));a.feed.jobs.clear()}
   show(a)
@@ -682,7 +693,7 @@ function activate(ctx){
        if(!row.text&&a.rows[idx].text)row.text=a.rows[idx].text
        a.rows[idx]=row
       }else a.rows.push(row)
-      if(current===a.key)tell('item',{key:a.key,row})
+      if(displayed(a.key))tell('item',{key:a.key,row})
      }
      return
     }
@@ -692,7 +703,7 @@ function activate(ctx){
       terminalEvent(a,p.itemId,'delta',info,p.delta)
       info.buffer=((info.buffer??info.output)+p.delta).slice(-26000)
       info.output=cmdLog.mask(info.buffer).slice(-24000)
-      if(current===a.key&&a.watch===p.itemId)tell('commandDetail',{key:a.key,id:p.itemId,command:info.command,output:info.output})
+      if(displayed(a.key)&&a.watch===p.itemId)tell('commandDetail',{key:a.key,id:p.itemId,command:info.command,output:info.output})
      }
      return
     }
@@ -700,13 +711,13 @@ function activate(ctx){
      const row={type:'checklist',itemId:'plan-'+p.turnId,plan:p.plan||[],text:p.explanation||''}
      const idx=a.rows.findIndex(r=>r.itemId===row.itemId)
      if(idx<0)a.rows.push(row);else a.rows[idx]=row
-     if(current===a.key)tell('item',{key:a.key,row})
+     if(displayed(a.key))tell('item',{key:a.key,row})
     }
     if(method==='item/agentMessage/delta'||method==='item/plan/delta'){
      let r=a.rows.findLast(x=>x.itemId===p.itemId)
      if(r?.itemId!==p.itemId){r={type:method==='item/plan/delta'?'plan':'answer',itemId:p.itemId,text:''};a.rows.push(r)}
      r.text+=p.delta
-     if(current===a.key)tell('delta',{key:a.key,id:p.itemId,text:p.delta,type:r.type})
+     if(displayed(a.key))tell('delta',{key:a.key,id:p.itemId,text:p.delta,type:r.type})
     }
     if(method==='turn/completed'&&p.turn.id===a.turn)a.queue?.complete(p.turn)
    }
@@ -793,6 +804,7 @@ function activate(ctx){
     original.writer=null;original.busy=false;original.dirty=false;original.attached.splice(0,sent.length)
     tell('accepted',{key:original.key,id:original.id})
     if(current===original.key)current=a.key
+    else if(floats.has(original.key))retarget(original,a)
     v.window.showInformationMessage?.(tr('原对话被占用，已在独立分支中发送。后续消息仅保存在分支。','Original chat locked. Sent in a separate branch. Further messages stay in the branch.'))
    }
    if(turn.model){
@@ -828,7 +840,7 @@ function activate(ctx){
    for(const [k,p] of early.splice(0))notify(k,p)
   }catch(e){finish(a,/already has an active writer/i.test(e.message)?Error(tr('对话被其他窗口占用，草稿已保留。请稍后重试。','Chat in use. Draft kept. Try again shortly.')):e)}
  }
- async function action(m){
+ async function action(m,slot){
   if(m.kind==='chatPalette'){
    if(['violet','jade','apricot','classic'].includes(m.value))await ctx.globalState.update('codev.chatPalette',m.value)
    return
@@ -846,7 +858,7 @@ function activate(ctx){
    const dest=tabs.get(m.key)
    let item
    try{
-    if(!dest||current!==dest.key||dest.busy&&!dest.turn)return
+    if(!dest||!displayed(dest.key)||dest.busy&&!dest.turn)return
     const editors=new Set([v.window.activeTextEditor,...(v.window.visibleTextEditors||[])])
     for(const editor of editors){
      item=snippets.snippet(m.text,dest.cwd,editor,m.code)
@@ -865,7 +877,7 @@ function activate(ctx){
    const record=candidates.get(m.token)
    candidates.delete(m.token)
    const dest=tabs.get(m.key)
-   if(record&&record.dest===dest&&current===m.key&&dest.cwd===record.cwd&&dest.workflow===record.workflow&&!(dest.busy&&!dest.turn)&&!(dest.workflow&&(dest.busy||dest.attached.length))){
+   if(record&&record.dest===dest&&displayed(m.key)&&dest.cwd===record.cwd&&dest.workflow===record.workflow&&!(dest.busy&&!dest.turn)&&!(dest.workflow&&(dest.busy||dest.attached.length))){
     snippets.attach(dest,record.item)
     tell('codeAdded',{key:m.key,token:m.token,items:describe(dest),id:record.item.snippet.id})
     strip()
@@ -899,12 +911,12 @@ function activate(ctx){
     if(await dialog.confirm(tr('关闭标签并放弃未发送的内容？','Discard this draft?'),{detail:a.name},discard)!==discard)return
    }
    if(a.busy)return
-   const prev=[...tabs.values()][[...tabs.keys()].indexOf(a.key)-1]
+   const prev=[...tabs.values()].slice(0,[...tabs.keys()].indexOf(a.key)).reverse().find(b=>!floats.has(b.key)&&!b.folded)
    a.feed?.terminal.dispose();tabs.delete(a.key);for(const review of a.reviews?.values()||[])review.finish(false);if(a.provider)releasePictures(a.rows);gallery.prune(tabs);tell('removed',{key:a.key})
    if(current===a.key){select(prev||home);await refresh(selected(),true)}else{strip();save()}
    return
   }
-  const a=selected()
+  const a=slot?tabs.get(slot.key):selected()
   if(m.kind==='resumeTask')return openExisting(m.row)
   if(m.kind==='homeTask'){
    const proj=projects.find(x=>x.roots?.some(r=>norm(r.path)===norm(m.cwd)))
@@ -935,7 +947,7 @@ function activate(ctx){
    if(pick)await openExisting(rows.find(r=>r.id===pick.id))
    return
   }
-  if(m.key&&m.key!==current)return
+  if(!a||m.key&&m.key!==a.key)return
   if(m.kind==='refreshModels')return publishModels(false)
   if(m.kind==='switchService')return switchService(a,m)
   if(m.kind==='openWorkflowFile'){
@@ -1120,19 +1132,79 @@ function activate(ctx){
 
   present(a)
  }
- async function run(m){
-  if(initializing&&m.kind!=='dirty'&&m.kind!=='ready'){pending.push(m);return}
-  const a=selected()
-  try{await action(m)}catch(e){fail(a,e);if(!a.busy)tell('retry',{key:a.key})}
+ async function run(m,slot){
+  if(slot&&floats.get(slot.key)!==slot)return
+  if(slot&&m.kind==='ready'){
+   slot.ready=true
+   const a=tabs.get(slot.key)
+   tell('floatState',{key:a.key,...slot.state,standalone:true})
+   tell('chatPalette',{value:ctx.globalState.get('codev.chatPalette','violet')})
+   publishModels();show(a,true);return
+  }
+  if(slot&&m.key!==slot.key)return
+  if(!slot&&floats.has(m.key))return
+  if(slot&&m.kind==='floatState'){
+   slot.state={draft:m.draft,pref:m.pref,position:m.position,sent:m.sent}
+   if(ready)view.webview.postMessage({kind:'floatState',key:slot.key,...slot.state})
+   return
+  }
+  if(slot&&['close','dock'].includes(m.kind)){slot.activate=true;slot.panel.dispose();return}
+  if(slot&&['select','dismiss','detach','bound','sync','new','history'].includes(m.kind))return
+  if(!slot&&initializing&&m.kind!=='dirty'&&m.kind!=='ready'){pending.push(m);return}
+  const a=slot?tabs.get(slot.key):selected()
+  try{
+   if(m.kind==='detach')return await detach(m)
+   await action(m,slot)
+  }catch(e){fail(a,e);if(!a.busy)tell('retry',{key:a.key})}
+ }
+ function retarget(old,next,carry=false){
+  const slot=floats.get(old.key)
+  floats.delete(old.key)
+  if(carry&&ready)view.webview.postMessage({kind:'floatState',key:old.key,draft:''})
+  slot.key=next.key;floats.set(next.key,slot)
+  slot.state=carry?{draft:slot.state.draft,pref:{...slot.state.pref,model:next.model}}:{draft:''}
+  tell('floatState',{key:slot.key,...slot.state,standalone:true})
+ }
+ async function detach(m){
+  const a=tabs.get(m.key)
+  if(!a||a===home||floats.has(a.key))return
+  const panel=v.window.createWebviewPanel('codev.chatWindow',a.name,v.ViewColumn.Active,
+   {enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[ctx.extensionUri]})
+  const slot={panel,key:a.key,poll:0,state:{draft:m.draft,pref:m.pref,position:m.position,sent:m.sent}}
+  floats.set(a.key,slot)
+  panel.onDidDispose(()=>{
+   if(floats.get(slot.key)!==slot)return
+   floats.delete(slot.key)
+   const tab=tabs.get(slot.key)
+   if(disposed||!tab)return
+   tab.folded=false
+   if(ready)view.webview.postMessage({kind:'floatState',key:slot.key,...slot.state})
+   if(slot.activate||slot.restore===current)select(tab,false)
+   else strip()
+   if(slot.activate)void focus()
+  })
+  if(current===a.key){
+   const before=[...tabs.values()].slice(0,[...tabs.keys()].indexOf(a.key))
+   const fallback=before.reverse().find(b=>!floats.has(b.key)&&!b.folded)||home
+   slot.restore=fallback.key;select(fallback,false)
+  }else strip()
+  panel.webview.onDidReceiveMessage(msg=>run(msg,slot))
+  try{
+   renderChat(panel.webview)
+   await v.commands.executeCommand('workbench.action.moveEditorToNewWindow')
+  }catch(e){panel.dispose();throw e}
+ }
+ function renderChat(web){
+  const base=ctx.extensionUri
+  web.options={enableScripts:true,localResourceRoots:[base]}
+  const asset=f=>web.asWebviewUri(v.Uri.joinPath(base,f)).toString()
+  web.html=fs.readFileSync(path.join(ctx.extensionPath,'chat.html'),'utf8').replaceAll('__SOURCE__',web.cspSource).replaceAll('__LANG__',zh?'zh':'en').replaceAll('__NONCE__',crypto.randomBytes(18).toString('hex')).replace(/ASSET\(([^)]+)\)/g,(_,f)=>asset(f))
  }
  const provider={resolveWebviewView(x){
   view=x;ready=false
-  const web=x.webview,base=ctx.extensionUri
-  web.options={enableScripts:true,localResourceRoots:[base]}
-  const asset=f=>web.asWebviewUri(v.Uri.joinPath(base,f)).toString()
-  web.onDidReceiveMessage(run)
+  x.webview.onDidReceiveMessage(m=>run(m))
   x.onDidDispose(()=>{if(view===x){ready=false;view=null}})
-  web.html=fs.readFileSync(path.join(ctx.extensionPath,'chat.html'),'utf8').replaceAll('__SOURCE__',web.cspSource).replaceAll('__LANG__',zh?'zh':'en').replaceAll('__NONCE__',crypto.randomBytes(18).toString('hex')).replace(/ASSET\(([^)]+)\)/g,(_,f)=>asset(f))
+  renderChat(x.webview)
  }}
  ctx.subscriptions.push(v.window.registerWebviewViewProvider('codev.dialog',provider,{webviewOptions:{retainContextWhenHidden:true}}))
  const focus=()=>v.commands.executeCommand('codev.dialog.focus')
@@ -1170,7 +1242,14 @@ function activate(ctx){
  let lastPoll=0
  const timer=setInterval(async()=>{
   try{await checkRequest()}catch(e){console.warn("Codev focus",e.message)}
-  if(!view?.visible||!ready||initializing)return
+  if(initializing)return
+  for(const slot of floats.values()){
+   const a=tabs.get(slot.key)
+   if(a?.id&&!a.busy&&Date.now()-slot.poll>(a.external?1000:3000)){
+    slot.poll=Date.now();refresh(a).catch(e=>{if(!reader||reader.closed)fail(a,e)})
+   }
+  }
+  if(!view?.visible||!ready)return
   const live=selected()
   if(!live.busy&&live.sessionFile){
    const pending=cmdLog.pending(live.sessionFile)
@@ -1189,7 +1268,7 @@ function activate(ctx){
    else await refresh(a)
   }catch(e){if(!reader||reader.closed)fail(a,e)}
  },600)
- ctx.subscriptions.push({dispose(){disposed=true;clearInterval(timer);reader?.dispose();for(const a of tabs.values()){a.apiController?.abort();cancelReviews(a.writer);a.writer?.dispose()}}})
+ ctx.subscriptions.push({dispose(){disposed=true;for(const slot of floats.values())slot.panel.dispose();clearInterval(timer);reader?.dispose();for(const a of tabs.values()){a.apiController?.abort();cancelReviews(a.writer);a.writer?.dispose()}}})
  let homeDirty=()=>false
  const updates=require('./update').updater(ctx,()=>teamBusy()||homeDirty()||[...tabs.values()].some(x=>x.busy||x.dirty||x.attached.length),()=>ready?save():Promise.resolve())
  const dispatch=async m=>{

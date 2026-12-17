@@ -39,9 +39,9 @@ jobs:
         run: |
           $dir=Join-Path $env:RUNNER_TEMP ('Codev smoke '+[guid]::NewGuid())
           $profilePath=Join-Path $env:LOCALAPPDATA 'Codev'
-          $installer=Get-Item 'Codev-0.5.5-Windows-x64-Setup.exe'
+          $installer=Get-Item 'Codev-0.5.6-Windows-x64-Setup.exe'
           $p=Start-Process -FilePath $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.5")){
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.6")){
             Get-Content "$profilePath\startup.log" -ErrorAction SilentlyContinue
             throw "Installer smoke test failed: $($p.ExitCode)"
           }
@@ -58,15 +58,19 @@ jobs:
           if(!$launcher.HasExited){$launcher.Kill();$launcher.WaitForExit()}
           Start-Sleep -Seconds 2
           $p=Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.5")){throw 'Uninstall test failed'}
+          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.6")){throw 'Uninstall test failed'}
       - if: runner.os == 'macOS'
         run: bash src/build-mac.sh ${{ matrix.arch }}
+      - name: Build and verify incremental update
+        continue-on-error: true
+        run: node src/build-delta.cjs ${{ runner.os == 'Windows' && 'x64' || matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
           name: codev-${{ matrix.arch }}
           path: |
             Codev-*.zip
             Codev-*.exe
+            Codev-*.delta.gz
           if-no-files-found: error
           compression-level: 0
   publish:
@@ -86,7 +90,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(ls Codev-*.zip | wc -l)" = 3
-          test -s Codev-0.5.5-Windows-x64-Setup.exe
+          test -s Codev-0.5.6-Windows-x64-Setup.exe
           test -s Codev-Update-Repair.exe
-          sha256sum Codev-*.zip Codev-*.exe > SHA256SUMS.txt
-          gh release create v0.5.5 Codev-*.exe Codev-*.zip SHA256SUMS.txt --title "Codev 0.5.5" --notes-file RELEASE.md --target "$GITHUB_SHA"
+          shopt -s nullglob
+          files=(Codev-*.zip Codev-*.exe Codev-*.delta.gz)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create v0.5.6 "${files[@]}" SHA256SUMS.txt --title "Codev 0.5.6" --notes-file RELEASE.md --target "$GITHUB_SHA"
