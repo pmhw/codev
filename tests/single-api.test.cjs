@@ -198,3 +198,58 @@ test('Loading animation request can edit and reread after 19 reads and one missi
  assert.match(calls.at(-1).messages.at(-1).content,/refreshing = true/)
  assert.match(out,/已保存/)
 })
+test('Agent retains targeted reads at reserve and resumes a partial implementation without replay',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-resume-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'Updates.tsx')
+ let text='ops=false\n'+' '.repeat(13000)+'releases=false\n'+' '.repeat(6000)+'nodes=false'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ let n=0
+ const call=(name,args)=>({id:'c'+(++n),type:'function',function:{name,arguments:JSON.stringify(args)}})
+ const read=args=>call('read_file',{path:'Updates.tsx',...args})
+ const edit=k=>call('edit_file',{path:'Updates.tsx',before:k+'=false',after:k+'=true'})
+ const replies=[
+  {tool_calls:Array.from({length:4},(_,offset)=>read({offset}))},
+  {tool_calls:Array.from({length:37},(_,offset)=>read({query:'releases',offset}))},
+  {tool_calls:[edit('ops')]},
+  {content:'只完成了运维动作，工具额度用完，发行包和节点还没接上。'},
+  {tool_calls:[read({queries:['releases','nodes']})]},
+  {tool_calls:[edit('releases'),edit('nodes')]},
+  {content:'三处都已更新'}]
+ const {base,calls}=await server(t,()=>replies.shift()||{content:'unexpected'})
+ const approvals=[],requestText='帮我修改 Updates.tsx 的三个加载动画'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async j=>{approvals.push(j.name);return true}})
+ assert.match(calls[1].messages.at(-1).content,/instead of paging/)
+ assert.ok(calls[2].tools.some(t=>t.function.name==='read_file'))
+ assert.match(calls[4].messages.at(-1).content,/23 tool calls remain/)
+ assert.match(calls[5].messages.at(-1).content,/releases=false.*nodes=false/)
+ assert.equal(approvals.filter(x=>x==='edit_file').length,3)
+ assert.equal(fs.readFileSync(file,'utf8').replace(/\s/g,''),'ops=truereleases=truenodes=true')
+ assert.match(out,/三处都已更新/)
+})
+test('Nested PowerShell interpolation is returned for correction before approval',{skip:process.platform!=='win32'},async t=>{
+ const command='powershell -NoProfile -Command "Select-String foo | ForEach-Object { \"$($_.LineNumber)\" }"'
+ const replies=[{tool_calls:[{id:'one',type:'function',function:{name:'run_command',arguments:JSON.stringify({command})}}]},{content:'重新检查'}]
+ const {base,calls}=await server(t,()=>replies.shift()||{content:'stop'})
+ const requestText='帮我检查项目并运行测试'
+ await require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,cwd:process.cwd(),signal:new AbortController().signal,approve:async()=>assert.fail('nested command')})
+ assert.match(calls[1].messages.at(-1).content,/nested PowerShell/)
+})
+test('Mixed line endings pause an unsafe disk edit without a retry loop',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-eol-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'app.js'),source='const a=false\n// end\r\n'
+ fs.writeFileSync(file,source)
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>({getText:()=>source.replace(/\r\n/g,'\n')})},Uri:{file:x=>x}}
+ const replies=['read_file','edit_file'].map(name=>({tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify({path:'app.js',before:'false',after:'true'})}}]}))
+ const {base,calls}=await server(t,()=>replies.shift()||{content:'unexpected'})
+ const requestText='帮我修改 app.js'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.match(out,/换行符不一致/)
+ assert.equal(calls.length,2)
+ assert.equal(fs.readFileSync(file,'utf8'),source)
+})

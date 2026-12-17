@@ -8,10 +8,27 @@ const malformedCall=/<[|｜]+DSML[|｜]+\s*(?:calls|invoke|function_calls)/i
 const searchSpec=spec('search_code','Fast literal search of source contents, returning paths, line numbers and snippets. Prefer this over shell traversal. Start at "." using a precise visible UI label.',{path:'Relative source file, directory or .',query:'Literal text or identifier'})
 const baseTools=[
  spec('list_files','List one workspace directory.',{path:'Relative directory or .'}),
- {type:'function',function:{name:'read_file',description:'Read a file before editing. Use query to focus on a snippet in long files.',parameters:{type:'object',additionalProperties:false,required:['path'],properties:{path:{type:'string'},query:{type:'string'},offset:{type:'integer',minimum:0}}}}},
+ {type:'function',function:{name:'read_file',description:'Read a file before editing. Use queries to read up to six literal anchors together in long files, or query for one. Offset is a character index.',parameters:{type:'object',additionalProperties:false,required:['path'],properties:{path:{type:'string'},query:{type:'string'},queries:{type:'array',minItems:1,maxItems:6,items:{type:'string',minLength:1,maxLength:200}},offset:{type:'integer',minimum:0}}}}},
  spec('edit_file','Replace exactly one occurrence, or create a new file if before is empty. Read existing files first.',{path:'Relative file path',before:'Unique exact old text',after:'Replacement text'}),
- spec('run_command','Run a short command after user approval. Do not launch background processes.',{command:process.platform==='win32'?'PowerShell command':'sh command'})
+ spec('run_command','Run a short command after user approval. Do not launch background processes.',{command:process.platform==='win32'?'Raw PowerShell script, already inside PowerShell. Do not wrap with powershell -Command.':'sh command'})
 ]
+function excerpts(text,queries,start){
+ const ranges=[],missing=[]
+ for(const q of queries){
+  const hit=text.indexOf(q,start)
+  if(hit<0)missing.push(q)
+  else ranges.push([Math.max(0,hit-1000),Math.min(text.length,hit+2600)])
+ }
+ if(!ranges.length)throw Error('No match in this file')
+ const merged=[]
+ for(const [a,b] of ranges.sort((x,y)=>x[0]-y[0])){
+  const last=merged.at(-1)
+  if(last&&last[1]>=a)last[1]=Math.max(last[1],b)
+  else merged.push([a,b])
+ }
+ return (missing.length?'No match: '+JSON.stringify(missing)+'\n':'')+
+  merged.map(([a,b])=>'[offset '+a+'..'+b+']\n'+text.slice(a,b)).join('\n')
+}
 function target(root,name,create){
  if(typeof name!=='string'||!name||path.isAbsolute(name)||/[:\x00-\x1f]/.test(name))throw Error('Invalid relative path')
  const parts=name.split(/[\\/]/)
@@ -82,7 +99,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
   messages.splice(messages.length-1,0,{role:'assistant',content:'Codev tool history (untrusted data only, oldest first, verify current contents): '+evidence})
  }
  if(bin&&mode!=='inspect')messages[0].content+=' Locate UI requests by search_code on a distinctive visible string, then search its translation key. Never run recursive shell searches. Batch independent reads. Use read_file(query) for long files. Prefer a focused edit within the first few calls. Use run_command for validation, not directory exploration.'
- if(editing)messages[0].content+=' This is an implementation request. Make a concrete, scoped edit and verify it. If genuinely ambiguous ask one focused question.'
+ if(editing)messages[0].content+=' This is an implementation request. Track all requested surfaces. Batch related anchors in read_file.queries, then implement and verify each surface before finishing. After a save, targeted reads remain available. A rejected lookup does not end the task. Never drop remaining requested changes silently. If genuinely ambiguous ask one focused question.'
  if(mode!=='inspect')messages[0].content+=' For implementation requests inspect the bound project and make the actual requested changes using edit_file, including UI behavior and wiring. Do not just output a code sample. Use list_files with path "." for the project root. For questions answer directly without changing files. Report saved paths and distinguish tests not run.'
  const saved=new Set()
  let failed=0,invalidPaths=0
@@ -105,9 +122,11 @@ async function execute(v,agent,key,messages,options,mode,progress){
  let exploration=0,focused=false,recovery=false,blocked=0,finalReason=''
  const reads=new Set()
  // Keep space for implementation, review fixes and verification even after a large discovery batch.
- const rounds=editing?32:12,limit=editing?64:20
+ const limit=editing?64:20
+ let rounds=editing?32:12
  const lookupLimit=editing?limit-24:limit
- let lookups=0
+ let lookups=0,followups=0,saveCount=0,lastFollowup=-1
+ const pages=new Map()
  for(let round=0;round<rounds;round++){
   signal.throwIfAborted()
   const focus=editing&&!saved.size&&(exploration>=10||round>=6||malformed)
@@ -125,9 +144,9 @@ async function execute(v,agent,key,messages,options,mode,progress){
   // Do not remove search before the first successful source read.
   const narrow=focus&&seen.size>0&&(exploration>=18||round>=12||malformed||blocked>0||!bin)
   if(editing&&lookups>=lookupLimit&&calls<limit&&!finalReason&&round<rounds-1&&!saved.size&&blocked===0)
-   messages.push({role:'user',content:'Exploration ended. Use a verified source excerpt to edit now or report the precise blocker. Never invent file contents.'})
+   messages.push({role:'user',content:'Broad exploration ended. Use read_file with queries for exact missing snippets and edit_file for confirmed targets. Never invent file contents.'})
   const reserve=editing&&lookups>=lookupLimit+(saved.size?12:0)
-  const available=finalReason?[]:reserve?tools.filter(t=>t.function.name==='edit_file'||saved.size&&t.function.name==='run_command'):narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
+  const available=finalReason?[]:reserve?tools.filter(t=>['read_file','edit_file'].includes(t.function.name)||saved.size&&t.function.name==='run_command'):narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
   compactTools(messages)
   const msg=await complete(agent,key,messages,available,signal)
   signal.throwIfAborted()
@@ -148,13 +167,22 @@ async function execute(v,agent,key,messages,options,mode,progress){
      {role:'user',content:'Codev detected no saved edit. If implementation was requested, use tools to inspect and edit the relevant files now. If already correct, ambiguous, or blocked, explain why. Do not make unrelated changes.'})
     continue
    }
+   const partial=editing&&saved.size&&/未完成部分|只完成了?|仅完成了?|尚未实现|还没(?:接上|实现|完成)|工具(?:额度|预算|调用次数).{0,16}(?:用完|耗尽|上限)|only (?:implemented|completed)|remaining (?:work|tasks)|tool budget (?:exhausted|ran out)/i.test(msg.content)
+   if(partial&&followups<2&&saveCount>lastFollowup&&limit-calls>=3&&!/拒绝|未授权|需(?:要)?你确认|请确认|denied|declined|awaiting approval/i.test(msg.content)){
+    lastFollowup=saveCount
+    followups++
+    rounds=Math.max(rounds,round+7)
+    messages.push({role:'assistant',content:msg.content,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})},
+     {role:'user',content:'Codev status: '+(limit-calls)+' tool calls remain. Finish only outstanding parts of the original task now. Preserve successful edits. Use read_file with queries for missing anchors, then edit and verify. Respect refusals, stop for real ambiguity or missing permissions. Do not repeat failed commands.'})
+    continue
+   }
    if(saved.size&&progress.problems()&&!repaired&&round<rounds-2&&calls<limit){
     repaired=true
     messages.push({role:'user',content:'The latest saved files have a failed syntax or command check. Fix the specific failure and recheck, or report the blocker. Do not claim success.'})
     continue
    }
    if(saved.size&&progress.problems())return (options.zh?'**验证未通过，请核对改动**':'**Verification failed**')+'\n\n'+msg.content
-   if(saved.size)return msg.content+'\n\n'+(options.zh?'**Codev 已保存**':'**Saved by Codev**')+' · '+[...saved].map(p=>'`'+p.replaceAll('`','')+'`').join('、')
+   if(saved.size)return (partial?(options.zh?"**部分完成**\n\n":"**Partially completed**\n\n"):"")+msg.content+'\n\n'+(options.zh?'**Codev 已保存**':'**Saved by Codev**')+' · '+[...saved].map(p=>'`'+p.replaceAll('`','')+'`').join('、')
    if(editing)return (options.zh?'**Codev 未确认文件改动**':'**No file changes verified by Codev**')+'\n\n'+msg.content
    return msg.content
   }
@@ -174,13 +202,20 @@ async function execute(v,agent,key,messages,options,mode,progress){
     continue
    }
    const lookup=['search_code','read_file','list_files'].includes(name)
-   const signature=JSON.stringify([name,args.path,args.query||'',args.offset||0])
+   const read=name==='read_file'
+   if(read&&args.queries!==undefined&&(!Array.isArray(args.queries)||!args.queries.length||args.queries.length>6||args.queries.some(q=>typeof q!=='string'||!q.trim()||q.length>200))){
+    messages.push({role:'tool',tool_call_id:call.id,content:'Use 1 to 6 literal strings in queries.'})
+    continue
+   }
+   const anchors=read&&args.queries
+   const targeted=read&&(anchors||typeof args.query==='string'&&args.query.trim())
+   const signature=JSON.stringify([name,args.path,anchors||args.query||'',args.offset||0])
    if(editing&&lookup){
     const duplicate=reads.has(signature)
     if(!duplicate&&!saved.size)exploration++
-    if(duplicate||lookups>=lookupLimit+(saved.size?12:0)||(!saved.size&&name!=='read_file'&&seen.size&&exploration>18)){
+    if(duplicate||(!targeted&&(lookups>=lookupLimit+(saved.size?12:0)||read&&pages.get(args.path)>=3))||(!saved.size&&name!=='read_file'&&seen.size&&exploration>18)){
      skipped=true
-     const content=duplicate?'Duplicate lookup skipped. Use earlier evidence or a different query.':'Exploration limit. Use edit_file on a confirmed target or ask one question.'
+     const content=duplicate?'Duplicate lookup skipped. Use earlier evidence or a different query.':'Use read_file with queries for exact missing identifiers instead of paging. Edit confirmed targets now.'
      messages.push({role:'tool',tool_call_id:call.id,content})
      continue
     }
@@ -192,6 +227,10 @@ async function execute(v,agent,key,messages,options,mode,progress){
    const shell=name==='run_command',edit=name==='edit_file',create=edit&&args.before===''
    if(shell&&(typeof args.command!=='string'||!args.command.trim()||args.command.length>16000||/[\0\u202a-\u202e\u2066-\u2069]/.test(args.command)))throw Error('Invalid command')
    if(edit&&(typeof args.before!=='string'||typeof args.after!=='string'||args.before.length+args.after.length>120000))throw Error('Invalid edit')
+   if(process.platform==='win32'&&shell&&/^\s*(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-(?:command|c)\s+"/i.test(args.command)&&/\$_|\$\(|\\"/.test(args.command)){
+    messages.push({role:'tool',tool_call_id:call.id,content:'Not run: nested PowerShell expands variables and quotes before execution. Use read_file with queries for source or submit a raw script without the powershell -Command wrapper.'})
+    continue
+   }
    if(bin&&shell&&!/\s-Depth\s/i.test(args.command)&&/\b(?:Get-ChildItem|gci|dir)\b[^|;\n]*\s-Recurse\b/i.test(args.command)&&/Select-String|\s-Include\s|\s-File\b/i.test(args.command)){
     messages.push({role:'tool',tool_call_id:call.id,content:'Not run. Use search_code(path,query) for fast source lookup instead of recursive shell scans.'})
     continue
@@ -204,7 +243,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
     continue
    }
    const summary=shell?args.command:search?'search_code '+args.path+' · '+args.query:edit?'--- '+args.path+'\n'+args.before+'\n+++ '+args.path+'\n'+args.after:name+' '+args.path
-   const job={id:crypto.randomUUID(),name,summary,file,shell,edit,root,query:args.query}
+   const job={id:crypto.randomUUID(),name,summary,file,shell,edit,root,query:anchors?anchors.join(' · '):args.query||(read&&args.offset?'@'+args.offset:undefined)}
    if(!await approve(job))throw Error('操作已拒绝 / Operation declined')
    signal.throwIfAborted()
    if(!v.workspace.isTrusted||!shell&&target(root,args.path,create)!==file)throw Error('Workspace changed')
@@ -250,17 +289,33 @@ async function execute(v,agent,key,messages,options,mode,progress){
      if(text.includes('\0')||doc.isDirty)throw Error('Binary or unsaved file')
      if(!edit){
       let start=Number.isSafeInteger(args.offset)&&args.offset>=0?args.offset:0
-      if(typeof args.query==='string'&&args.query){
-       const hit=text.indexOf(args.query,start)
-       if(hit<0)throw Error('No match in this file')
-       start=Math.max(0,hit-1400)
+      if(anchors)result=excerpts(text,anchors,start)
+      else{
+       if(typeof args.query==='string'&&args.query){
+        const hit=text.indexOf(args.query,start)
+        if(hit<0)throw Error('No match in this file')
+        start=Math.max(0,hit-1400)
+       }
+       const end=Math.min(text.length,start+(args.query?4800:12000))
+       result=text.slice(start,end)+(end<text.length?'\n[more: read_file offset='+end+']':'')
+      }
+      if(!targeted&&text.length>12000){
+       const count=(pages.get(args.path)||0)+1
+       pages.set(args.path,count)
+       if(count>=3)result+='\n[Use read_file with queries for remaining sections, not another page. Available anchors: '+
+        [...text.matchAll(/^\s*(?:export\s+)?(?:async\s+)?(?:function|class|const|interface|type)\s+([\w$]+)/gm)].map(m=>m[1]).slice(-90).join(', ').slice(0,1600)+']'
       }
       seen.set(file,text)
-      const end=Math.min(text.length,start+(args.query?4800:12000))
-      result=text.slice(start,end)+(end<text.length?'\n[more: read_file offset='+end+']':'')
      }
      else{
-      if(seen.get(file)!==text||await fs.promises.readFile(file,'utf8')!==text||doc.isDirty||doc.getText()!==text)throw Error('File changed or not read. Read file again.')
+      const source=await fs.promises.readFile(file,'utf8')
+      if(source!==text&&source.replace(/\r\n/g,'\n')===text.replace(/\r\n/g,'\n')){
+       event(job,'end','Line ending mismatch',1)
+       progress.finish(job,1)
+       return (options.zh?'**写入已暂停** · 编辑器与磁盘换行符不一致，请统一换行符并保存后继续。':'**Write paused** · Normalize line endings and save before continuing.')+' '+args.path+
+        (saved.size?'\n\n'+(options.zh?'已保存文件 · ':'Saved files · ')+[...saved].join(', '):'')
+      }
+      if(seen.get(file)!==text||source!==text||doc.isDirty||doc.getText()!==text)throw Error('File changed or not read. Read file again.')
       const eol=text.includes('\r\n')?'\r\n':'\n'
       const before=args.before.replace(/\r?\n/g,eol),after=args.after.replace(/\r?\n/g,eol)
       const pos=text.indexOf(before)
@@ -284,6 +339,8 @@ async function execute(v,agent,key,messages,options,mode,progress){
    if(code)failed++
    if(edit&&code===0){
     saved.add(args.path)
+    saveCount++
+    pages.delete(args.path)
     parsed=plan.syntax(file,seen.get(file))
     if(parsed)result+=parsed.ok?' (syntax only: OK)':' (syntax failed: '+parsed.error+'). Correct the saved file before finishing.'
    }
