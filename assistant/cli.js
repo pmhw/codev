@@ -1,5 +1,5 @@
 const fs=require('fs'),path=require('path')
-function resolveMac(home,env,override='',io=fs){
+function resolveMac(home,env,override='',io=fs,resources=''){
  const p=path.posix
  const usable=file=>{
   try{if(!p.isAbsolute(file)||!io.statSync(file).isFile())return false
@@ -22,6 +22,8 @@ function resolveMac(home,env,override='',io=fs){
    candidates.push(p.join(root,ver,root.endsWith('node-versions')?'installation/bin/codex':'bin/codex'))
   }catch{}
  }
+ candidates.push(p.join(home,'Library/Application Support/Codev/runtime/bin/codex'))
+ if(resources)candidates.push(p.join(resources,'CodevCLI/bin/codex'))
  const exe=candidates.find(usable)
  if(exe)return exe
  const err=Error('未找到 Codex。请安装 Codex 桌面版或 CLI，或在用户设置 codev.codexPath 指定可执行文件。 / Install Codex or set codev.codexPath.')
@@ -31,7 +33,8 @@ function resolveMac(home,env,override='',io=fs){
 module.exports=()=>{
  if(process.platform==='darwin'){
   const config=require('vscode').workspace.getConfiguration('codev').inspect('codexPath')
-  return resolveMac(require('os').homedir(),process.env,config?.globalValue||process.env.CODEV_CODEX_PATH)
+  const resources=path.resolve(require('vscode').env.appRoot,'../../../..')
+  return resolveMac(require('os').homedir(),process.env,config?.globalValue||process.env.CODEV_CODEX_PATH,fs,resources)
  }
  if(process.platform!=='win32')return ['/Applications/Codex.app/Contents/Resources/codex','/Applications/ChatGPT.app/Contents/Resources/codex','/opt/homebrew/bin/codex','/usr/local/bin/codex'].find(p=>fs.existsSync(p))||'codex'
  const dir=path.join(process.env.LOCALAPPDATA,'OpenAI','Codex','bin')

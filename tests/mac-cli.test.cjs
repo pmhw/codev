@@ -11,6 +11,10 @@ test('macOS Finder PATH, custom locations and missing CLI',()=>{
  const resolve=(override='',PATH='/usr/bin:/bin')=>resolveMac(home,{PATH},override,io)
  files.add('/usr/local/bin/codex')
  assert.throws(()=>resolve(),{code:'CODEV_NO_CODEX'})
+ files.add('/bundle/CodevCLI/bin/codex')
+ assert.equal(resolveMac(home,{},'',io,'/bundle'),'/bundle/CodevCLI/bin/codex')
+ files.add(home+'/Library/Application Support/Codev/runtime/bin/codex')
+ assert.equal(resolve(),home+'/Library/Application Support/Codev/runtime/bin/codex')
  for(const f of ['/.nvm/versions/node/v9/bin/codex','/.nvm/versions/node/v22/bin/codex','/.local/bin/codex','/Applications/Codex.app/Contents/Resources/codex']){
   files.add(home+f)
   assert.equal(resolve(),home+f)

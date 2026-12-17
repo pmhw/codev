@@ -608,3 +608,29 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .detached header nav [data-do]:not([data-do="more"]),.detached #sync{display:none!important}
 .detached #tabs .returnChat{color:var(--blue);gap:6px;font-size:12px;padding:0 12px;border-radius:6px;margin:4px 6px}
 .detached #tabs .returnChat:hover{background:var(--panel)}
+/* Keep editor-wide code styles out of rendered answers. */
+#log{padding-right:max(16px,var(--gutter));scroll-padding-block:18px 48px}
+#title:not(:empty){padding-block:8px;border-bottom:1px solid var(--line)}
+#log :is(.answer,.plan,.note) .prose{color:color-mix(in srgb,var(--ink) 90%,var(--muted));line-height:1.76;overflow-wrap:anywhere;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif}
+#log .prose:not(.userText) :is(h1,h2,h3,h4){color:var(--ink);font-weight:650;line-height:1.45;margin:1.45em 0 .6em;text-wrap:pretty}
+#log .prose h1{font-size:1.32em}
+#log .prose h2{font-size:1.2em}
+#log .prose h3{font-size:1.1em}
+#log .prose h4{font-size:1em}
+#log .prose:not(.userText)>:first-child{margin-top:0}
+#log .prose :is(ul,ol){padding-inline-start:1.48em;margin:.55em 0 1em}
+#log .prose li{padding-inline-start:.16em;margin:.32em 0}
+#log .prose li>p{margin:.2em 0}
+#log .prose li::marker{color:var(--muted)}
+#log .prose a{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
+#log .prose a:hover{text-decoration-color:currentColor}
+#log .prose strong{font-weight:600;color:var(--ink)}
+#log .prose pre{margin:.85em 0 1.15em;background:color-mix(in srgb,var(--bg) 86%,black);border:1px solid var(--line);border-radius:10px;max-width:100%;padding:0}
+#log .prose pre .codeTitle{background:color-mix(in srgb,var(--ink) 5%,transparent);height:32px;border-bottom:1px solid var(--line);font-size:12px}
+#log .prose pre code{padding:12px 14px;background:transparent;color:var(--ink);font:13px/1.65 "SFMono-Regular",Consolas,monospace;white-space:pre;overflow-x:auto;overflow-wrap:normal}
+#log .prose :not(pre)>code{background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--ink);font-size:.91em;padding:.13em .36em;display:inline;box-decoration-break:clone}
+#log .prose th{background:var(--surface)}
+#log .prose :is(th,td){padding:7px 11px;border-width:0 0 1px;vertical-align:top}
+#log .prose blockquote{padding:.2em .9em;color:var(--muted);border-color:var(--line)}
+#down{left:auto;right:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+#threadBody:has(+ #down:not([hidden])) #log{scroll-padding-bottom:52px}
