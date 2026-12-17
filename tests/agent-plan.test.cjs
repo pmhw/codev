@@ -42,3 +42,17 @@ test('progress counts distinct saves and invalidates earlier checks after later 
  assert.equal(checkCommand('node --test && echo ok'),false)
  assert.equal(checkCommand('npm run build'),true)
 })
+test('Old interrupted loading request recovers development intent while explicit inspection stays read-only',()=>{
+ const goal='云更新面板界面加载数据的时候制作一些加载动画'
+ const {context}=require('../codex-chat/provider-context')
+ const {intent}=require('../codex-chat/workflow-policy')
+ assert.equal(kind(goal),'maintain')
+ assert.equal(intent(goal),'develop')
+ const first={type:'user',text:goal,implement:false}
+ const interrupted={type:'answer',text:'**执行中断 · 本轮工具额度已用完**'}
+ assert.equal(kind('继续',context([first,interrupted]).previous),'maintain')
+ assert.equal(context([first,{type:'answer',text:'这里是方案'}]).previous,false)
+ assert.equal(kind('只分析如何制作一些加载动画'),'inspect')
+ assert.equal(kind('不要制作加载动画'),'inspect')
+ assert.equal(kind('帮我加点动效'),'maintain')
+})

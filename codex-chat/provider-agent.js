@@ -85,7 +85,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
  if(editing)messages[0].content+=' This is an implementation request. Make a concrete, scoped edit and verify it. If genuinely ambiguous ask one focused question.'
  if(mode!=='inspect')messages[0].content+=' For implementation requests inspect the bound project and make the actual requested changes using edit_file, including UI behavior and wiring. Do not just output a code sample. Use list_files with path "." for the project root. For questions answer directly without changing files. Report saved paths and distinguish tests not run.'
  const saved=new Set()
- let failed=0
+ let failed=0,invalidPaths=0
  const report=reason=>{
   const title={
    malformed:options.zh?'模型连续返回无效工具格式':'Repeated invalid tool markup',
@@ -96,20 +96,24 @@ async function execute(v,agent,key,messages,options,mode,progress){
   return [
    '**'+(options.zh?'执行中断 · ':'Interrupted · ')+title+'**',
    saved.size?(options.zh?'已保存文件 · ':'Saved files · ')+[...saved].join(', '):(options.zh?'未确认保存文件。':'No saved edits verified.'),
-   options.zh?'工具调用 '+calls+' 次，失败 '+failed+' 次。':calls+' calls, '+failed+' failed.',
-   options.zh?(saved.size?'请检查已保存的改动，验证尚未完成。':'请补充目标页面、控件或预期效果后继续。'):'Check saved changes or clarify the target before continuing.'
+   options.zh?'工具请求 '+calls+' 次，失败 '+failed+' 次。':calls+' requests, '+failed+' failed.',
+   ...(invalidPaths?[options.zh?'其中 '+invalidPaths+' 次未通过路径检查，不计入已执行步骤。':invalidPaths+' rejected paths excluded from executed steps.']:[]),
+   options.zh?(saved.size?'已保留改动，验证尚未完成。':editing?'尚未完成实施，可在本对话发送「继续」。':'尚未完成，可在本对话继续。'):'Work incomplete. Continue in this chat.'
   ].join('\n\n')
  }
  let calls=0,repaired=false,reminded=false,malformed=false,shellAttempted=false
  let exploration=0,focused=false,recovery=false,blocked=0,finalReason=''
  const reads=new Set()
- const rounds=editing?24:12,limit=editing?48:20
+ // Keep space for implementation, review fixes and verification even after a large discovery batch.
+ const rounds=editing?32:12,limit=editing?64:20
+ const lookupLimit=editing?limit-24:limit
+ let lookups=0
  for(let round=0;round<rounds;round++){
   signal.throwIfAborted()
   const focus=editing&&!saved.size&&(exploration>=10||round>=6||malformed)
   if(focus&&!focused){
    focused=true
-   messages.push({role:'user',content:'Stop broad exploration. Use the original request and evidence to implement a focused change now via native edit_file. If necessary read the exact target with a query. If ambiguous or not a change request, ask one specific question instead. Never invent an edit.'})
+   messages.push({role:'user',content:'Stop broad exploration. For UI tasks connect the requested behavior to real state changes, including cleanup and errors, following project i18n and accessibility rules. Use the original request and evidence to implement a focused change now via native edit_file. If necessary read the exact target with a query. If ambiguous or not a change request, ask one specific question instead. Never invent an edit.'})
   }
   if(calls>=limit)finalReason='limit'
   else if(round===rounds-1)finalReason='rounds'
@@ -119,8 +123,11 @@ async function execute(v,agent,key,messages,options,mode,progress){
   }else if(focus&&blocked>=3)finalReason='focus'
   if(finalReason)messages.push({role:'user',content:'Tools ended. Give a short plain text summary of verified results, unresolved work and one concrete next step. No tool calls or markup.'})
   // Do not remove search before the first successful source read.
-  const narrow=focus&&seen.size>0
-  const available=finalReason?[]:narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
+  const narrow=focus&&seen.size>0&&(exploration>=18||round>=12||malformed||blocked>0||!bin)
+  if(editing&&lookups>=lookupLimit&&calls<limit&&!finalReason&&round<rounds-1&&!saved.size&&blocked===0)
+   messages.push({role:'user',content:'Exploration ended. Use a verified source excerpt to edit now or report the precise blocker. Never invent file contents.'})
+  const reserve=editing&&lookups>=lookupLimit+(saved.size?12:0)
+  const available=finalReason?[]:reserve?tools.filter(t=>t.function.name==='edit_file'||saved.size&&t.function.name==='run_command'):narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
   compactTools(messages)
   const msg=await complete(agent,key,messages,available,signal)
   signal.throwIfAborted()
@@ -135,7 +142,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
     messages.push({role:'user',content:'Your last response used invalid text markup. No action was executed from it. Use native tool_calls only, or return a plain summary. Do not repeat successful operations.'})
     continue
    }
-   if(editing&&!saved.size&&!shellAttempted&&!reminded&&calls<limit&&round<rounds-2){
+   if(editing&&!saved.size&&(!shellAttempted||exploration>0)&&!reminded&&calls<limit&&round<rounds-2){
     reminded=true
     messages.push({role:'assistant',content:msg.content,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})},
      {role:'user',content:'Codev detected no saved edit. If implementation was requested, use tools to inspect and edit the relevant files now. If already correct, ambiguous, or blocked, explain why. Do not make unrelated changes.'})
@@ -153,7 +160,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
   }
 
   messages.push({role:'assistant',content:msg.content||null,tool_calls:msg.tool_calls,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})})
-  let skipped=false
+  let skipped=false,executedBefore=calls
   for(const call of msg.tool_calls){
    signal.throwIfAborted()
    if(!call.id)throw Error('模型返回了缺少 ID 的工具调用 / Missing tool call ID')
@@ -168,16 +175,17 @@ async function execute(v,agent,key,messages,options,mode,progress){
    }
    const lookup=['search_code','read_file','list_files'].includes(name)
    const signature=JSON.stringify([name,args.path,args.query||'',args.offset||0])
-   if(editing&&!saved.size&&lookup){
+   if(editing&&lookup){
     const duplicate=reads.has(signature)
-    if(!duplicate)exploration++
-    if((name!=='read_file'&&seen.size&&exploration>10)||exploration>20||duplicate){
+    if(!duplicate&&!saved.size)exploration++
+    if(duplicate||lookups>=lookupLimit+(saved.size?12:0)||(!saved.size&&name!=='read_file'&&seen.size&&exploration>18)){
      skipped=true
      const content=duplicate?'Duplicate lookup skipped. Use earlier evidence or a different query.':'Exploration limit. Use edit_file on a confirmed target or ask one question.'
      messages.push({role:'tool',tool_call_id:call.id,content})
      continue
     }
    }
+   if(lookup)lookups++
    calls++
    const search=name==='search_code'
    if(search&&(typeof args.query!=='string'||!args.query.trim()||args.query.length>200||/[\x00-\x1f]/.test(args.query)))throw Error('Invalid search query')
@@ -191,7 +199,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
    let file
    try{file=shell?'':target(root,args.path,create)}
    catch(e){
-    failed++
+    failed++;invalidPaths++
     messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({code:1,error:e.code||e.message,hint:'Use an existing project-relative path. Do not access restricted paths.'})})
     continue
    }
@@ -284,8 +292,8 @@ async function execute(v,agent,key,messages,options,mode,progress){
    signal.throwIfAborted()
    messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({code,output:mask(result).slice(0,32000)})})
   }
-  blocked=focus&&skipped?blocked+1:0
-  if(skipped&&reads.size&&msg.tool_calls.length>=10)exploration=Math.max(10,exploration)
+  blocked=focus&&skipped&&executedBefore===calls?blocked+1:0
+  if(skipped&&reads.size&&msg.tool_calls.length>=10)exploration=Math.max(18,exploration)
  }
  throw Error('Agent step limit reached')
 }

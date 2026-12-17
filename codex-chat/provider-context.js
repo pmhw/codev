@@ -29,13 +29,18 @@ function editing(text,previous=false){
 }
 function context(rows){
  const tasks=[]
+ let goal=''
  for(const r of rows.slice(start(rows))){
   if(r.flowAt!==undefined)continue
   if(r.type==='user'){
+   goal=r.text||''
    tasks.push({implement:r.implement??editing(r.text||'',tasks.at(-1)?.implement),read:[],saved:[],failed:[]})
    continue
   }
   const t=tasks.at(-1)
+  // Older versions saved false for implementation requests routed to the 20-call path.
+  // Reclassify only interrupted Agent turns, never an ordinary read-only answer.
+  if(t&&r.type==='answer'&&/^\*\*(?:执行中断 · 本轮工具额度已用完|Interrupted · Tool budget exhausted)/.test(r.text||'')&&editing(goal))t.implement=true
   if(!t||r.type!=='tool')continue
   const file=r.relative||r.label
   if(!file||!['read','fileChange'].includes(r.tool))continue

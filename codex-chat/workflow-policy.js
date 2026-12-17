@@ -3,10 +3,11 @@ function resume(goal){
  return /^(?:(?:刚才|上次|任务|执行)?(?:失败|中断|超时|报错)了?[,， ]*)?(?:可以|能不能|请|帮我)?(?:继续(?:执行|开发|改|做)?|接着(?:做|改)?|按上面(?:做|执行)|再来|重试|再试一次|continue|retry)[吧哦啊嘛吗。！!？? ]*$/i.test(goal.trim())
 }
 function intent(goal,mode){
- if(/(?:先|暂时)?别(?:改|动|写)|不要.{0,8}(?:修改|写入|改动)|只.{0,3}(?:评估|检查|分析|讨论|审查)|不(?:要|用|允许|得|需)?(?:直接|实际|再)?(?:改|写|动|修改|实施)|只(?:做|要|需)?(?:看|分析|审查|评审|检查|读|给方案)|read.only|do not (?:edit|change|modify|implement)|review only/i.test(goal))return 'analysis'
+ if(/(?:不要|别|不用|暂不)(?:制作|创建|实现|做动画)|(?:先|暂时)?别(?:改|动|写)|不要.{0,8}(?:修改|写入|改动)|只.{0,3}(?:评估|检查|分析|讨论|审查)|不(?:要|用|允许|得|需)?(?:直接|实际|再)?(?:改|写|动|修改|实施)|只(?:做|要|需)?(?:看|分析|审查|评审|检查|读|给方案)|read.only|do not (?:edit|change|modify|implement)|review only/i.test(goal))return 'analysis'
  if(['analysis','plan','develop','autoDev'].includes(mode))return mode
  if(/(?:按|根据|结合).{0,30}(?:建议|方案|反馈|意见).{0,15}(?:修改|修正|改|落实|重构|优化|实现|开发)|继续.{0,15}(?:实现|开发|打磨|修正|优化|改)|我让改的是/.test(goal))return 'develop'
  if(/先.{0,5}(?:方案|计划|分析)|如何|怎么做|是否|建议|方案|规划|计划|\b(?:plan|how to)\b/i.test(goal))return 'plan'
+ if(/制作|创建|加上|补上|做出|做成|加入|(?:做|加|弄)(?:一下|一些|一个|一套|个|套|点|几个)|渲染出/.test(goal)&&!/(?:为什么|能不能|可不可以|怎么|[?？]$)/.test(goal.trim()))return 'develop'
  return /实现|开发|重构|改的|改成|调整|修改|改造|修复|优化|打磨|新增|添加|增加|完善|适配|落地|\b(?:fix|implement|refactor|update|build|add)\b/i.test(goal)?'develop':'analysis'
 }
 function create(goal,request,agents,tools,root,t){

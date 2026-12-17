@@ -175,3 +175,26 @@ test('Failed JSON validation requests correction and rechecks the newly created 
  assert.equal(plans.at(-1).plan[3].status,'pending')
  assert.equal(fs.readFileSync(file,'utf8'),'{}')
 })
+test('Loading animation request can edit and reread after 19 reads and one missing path',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-loader-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'Updates.tsx')
+ let text='const refreshing = false'
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=e.after;return true}},Uri:{file:x=>x},Range:class{},WorkspaceEdit:class{replace(uri,range,after){this.after=after}}}
+ const call=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}})
+ const reads=Array.from({length:19},(_,offset)=>call('r'+offset,'read_file',{path:'Updates.tsx',offset}))
+ const replies=[
+  {tool_calls:[call('missing','read_file',{path:'missing.tsx'}),...reads]},
+  {tool_calls:[call('save','edit_file',{path:'Updates.tsx',before:text,after:'const refreshing = true'})]},
+  {tool_calls:[call('verify','read_file',{path:'Updates.tsx'})]},{content:'saved'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const requestText='云更新面板界面加载数据的时候制作一些加载动画'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.ok(calls[1].tools.some(x=>x.function.name==='edit_file'))
+ assert.equal(fs.readFileSync(file,'utf8'),'const refreshing = true')
+ assert.match(calls.at(-1).messages.at(-1).content,/refreshing = true/)
+ assert.match(out,/已保存/)
+})
