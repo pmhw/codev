@@ -579,3 +579,12 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .queuedLine small{color:var(--blue);padding:0 4px}
 #followBar button:focus-visible{outline:1px solid var(--blue)}
 @media(max-width:305px){#followModes button{padding:0 3px;font-size:11px}}
+
+#pickMode.planning{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+#log .proposal{border:1px solid var(--edge,#343849);border-radius:12px;padding:13px 14px;background:color-mix(in srgb,var(--blue) 4%,transparent)}
+.proposal>strong{color:var(--blue);font-size:13px;letter-spacing:.04em}
+.planActions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;border-top:1px solid var(--edge,#343849);padding-top:10px;margin-top:10px}
+.planActions button{font-size:12px;height:29px;padding:0 11px}
+.planActions button:last-child{background:var(--blue);color:#141520;font-weight:600}
+.planActions button:hover{filter:brightness(1.09)}
+.planActions button:focus-visible{outline:1px solid var(--blue);outline-offset:2px}

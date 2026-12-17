@@ -6,6 +6,7 @@ function kind(goal,previous=false){
  const text=goal.trim()
  if(/(?:别|不要|不用|暂不)(?:制作|做动画|创建|实现)|只(?:需|做|要)?(?:看|读|分析|检查|评审|审查|讨论|给方案)|(?:不要|别|禁止|不用)(?:实际|直接|再)?(?:修改|写入|改动|改代码|动代码)|先别改|只出方案|read[- ]only|review only|do not (?:edit|modify|change|write)/i.test(text)||/^(?:先)?(?:分析一下|为什么|如何|怎么做|是否|what is|why |how (?:do|to) )/i.test(text))return 'inspect'
  if(/从零|从头开发|新建(?:一个)?(?:项目|程序|应用)|(?:做|创建|搭建|制作|开发)(?:一个|一款|一套)(?!动画|加载|按钮|效果|骨架屏|动效)|\b(?:build|create) (?:a |an |new )/i.test(text))return 'build'
+ if(/^(?:请按上一份计划实施修改|Implement the preceding plan\b)/i.test(text))return 'maintain'
  if(editing(text,previous)||/帮我改|改一下|修一下|维护|升级|迁移|补齐|重写|改为|改掉|修好|排查并修/i.test(text))return 'maintain'
  return 'general'
 }

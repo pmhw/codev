@@ -278,3 +278,46 @@ test('A long implementation keeps targeted evidence and can finish beyond 63 cal
  assert.ok(calls.at(-1).messages.some(m=>m.content?.includes('Codev completion window')))
  assert.equal(fs.readFileSync(file,'utf8').trim(),'const loading=true\nconst skeleton=true')
 })
+test('Plan uses a native Codex preset and resets to default for approved implementation',()=>{
+ const {configure}=require('../codex-chat/plan-mode')
+ const turn={effort:'high'},init={model:'test'}
+ configure(turn,init,true)
+ assert.deepEqual(turn.collaborationMode,{mode:'plan',settings:{model:'test',reasoning_effort:'high',developer_instructions:null}})
+ configure(turn,init,false,true)
+ assert.equal(turn.collaborationMode.mode,'default')
+ for(const s of ['请按上一份计划实施修改，保留无关改动，并验证结果。','Implement the preceding plan, preserve unrelated changes and verify the result.'])
+  assert.equal(require('../codex-chat/agent-plan').kind(s),'maintain')
+})
+test('Third party Plan rejects unadvertised writes and commands even with full approval',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-plan-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const call=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}})
+ const replies=[{tool_calls:[call('edit_file',{path:'bad.js',before:'',after:'wrong'}),call('run_command',{command:'echo no'}),call('list_files',{path:'.'})]},{content:'## Plan\n1. Verify loading.'}]
+ const {base,calls}=await server(t,()=>replies.shift())
+ const approved=[],requestText='立即帮我修改按钮并执行命令'
+ const out=await require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'plan'),'',[{role:'user',content:requestText}],{planning:true,requestText,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async j=>{approved.push(j.name);return true}})
+ assert.match(out,/Verify loading/)
+ assert.deepEqual(approved,['list_files'])
+ assert.equal(fs.existsSync(path.join(root,'bad.js')),false)
+ for(const c of calls)assert(!c.tools.some(t=>['edit_file','run_command'].includes(t.function.name)))
+ assert.match(calls[0].messages[0].content,/Planning only/)
+})
+test('Plan falls back to conversation only when the provider rejects tools',async t=>{
+ const bodies=[]
+ const app=http.createServer(async(req,res)=>{
+  let body=''
+  for await(const c of req)body+=c
+  const data=JSON.parse(body);bodies.push(data)
+  if(data.tools){res.writeHead(422);res.end();return}
+  res.end(JSON.stringify({choices:[{message:{content:'1. Confirm scope'}}]}))
+ })
+ await new Promise(r=>app.listen(0,'127.0.0.1',r))
+ t.after(()=>{app.closeAllConnections();app.close()})
+ const base='http://127.0.0.1:'+app.address().port+'/v1'
+ const out=await require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'plain'),'',[{role:'user',content:'plan'}],{planning:true,requestText:'plan',cwd:process.cwd(),signal:new AbortController().signal,approve:async()=>assert.fail()})
+ assert.match(out,/No workspace access/)
+ assert.match(out,/Confirm scope/)
+ assert.equal(bodies.length,2)
+ assert.equal(bodies[1].tools,undefined)
+})

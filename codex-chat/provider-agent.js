@@ -90,7 +90,7 @@ function compactTools(messages){
 }
 const plan=require('./agent-plan')
 async function run(v,agent,key,messages,options){
- const mode=plan.kind(options.requestText||'',options.context?.previous)
+ const mode=options.planning?'inspect':plan.kind(options.requestText||'',options.context?.previous)
  const progress=plan.tracker(mode,options.zh,options.progress)
  progress.publish()
  try{return await execute(v,agent,key,messages,options,mode,progress)}
@@ -107,7 +107,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
  const bin=fast.binary(v.env?.appRoot)
  const tools=(bin?[searchSpec,...baseTools]:baseTools).filter(t=>plan.allowed(mode,options.requestText,t.function.name))
  const editing=mode==='build'||mode==='maintain'
- messages[0].content+=plan.guidance(mode)
+ messages[0].content+=options.planning?' '+require('./plan-mode').guidance:plan.guidance(mode)
  if(options.context?.recent?.length){
   messages[0].content+=' Follow the latest request in context. A short follow-up refers to the previous target unless redirected. Prior diagnoses are hypotheses. Re-read relevant source paths directly before editing. Do not repeat directory discovery or substitute build advice for requested UI improvements. Never deploy unless requested.'
   const evidence=mask(JSON.stringify(options.context.recent)).slice(-4200)
@@ -176,7 +176,13 @@ async function execute(v,agent,key,messages,options,mode,progress){
   const reserve=editing&&lookups>=lookupLimit+(saved.size?12:0)
   const available=finalReason?[]:reserve?tools.filter(t=>['read_file','edit_file'].includes(t.function.name)||saved.size&&t.function.name==='run_command'):narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
   compactTools(messages)
-  const msg=await complete(agent,key,messages,available,signal)
+  let msg
+  try{msg=await complete(agent,key,messages,available,signal)}
+  catch(e){
+   if(options.planning&&round===0&&available.length&&/^HTTP (400|422)\b/.test(e.message))
+    return require('./plan-mode').chatOnly(agent,key,messages.slice(1),signal,options.zh)
+   throw e
+  }
   signal.throwIfAborted()
   if(finalReason){
    const summary=msg.tool_calls?.length||malformedCall.test(msg.content)?'':msg.content.trim()

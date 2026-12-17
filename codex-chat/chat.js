@@ -25,7 +25,7 @@ function title(el,key){el.title=labels[key];el.setAttribute('aria-label',labels[
 document.querySelectorAll('[data-i]').forEach(e=>icon(e,e.dataset.i))
 document.querySelectorAll('[data-do]').forEach(e=>{title(e,e.dataset.do);if(e.closest('#menu'))e.querySelector('span').textContent=e.title})
 $('review').textContent=t('审查','Review')
-$('mode').title=t('Agent 可编辑项目，Ask 只读','Agent can edit, Ask is read-only')
+$('mode').title=t('Agent 可编辑项目，Plan 先规划，Ask 只读','Agent edits, Plan proposes, Ask explains')
 $('model').title=t('选择模型','Choose model')
 draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Ctrl + V to paste an image')
 let session,submitting=false,working=false,external=false,models=[],selection='',liveId,liveNode,notice,stick=true
@@ -456,7 +456,7 @@ function row(r){
    const bar=element('div','actions');bar.append(r.images?.length?pictureCopy(r.images[0],r.text):copyButton(r.text),action('back',()=>{if(r.images?.length)post('reusePictures',{refs:r.images.map(x=>x.id)});draft.value=r.text;change();draft.focus()}));e.append(bar)
   }
  }else if(['answer','note','plan'].includes(r.type)){
-  if(r.type==='plan')e.append(element('strong','',t('计划','Plan')))
+  if(r.type==='plan'||service&&r.taskMode==='plan')e.append(element('strong','',t('计划','Plan')))
   const body=element('div','prose');markdown(body,r.text||'');e.append(body)
   if(r.images?.length){
    const pics=element('div','pictures')
@@ -1122,6 +1122,7 @@ function show(m){
   block.append(i,element('b','',m.name),text,btn);log.append(block)
  }
  if(m.rows.length)renderRows(m.rows,switched);files(m.attached)
+ planActions(m)
  updateTurns();syncTurns()
  if(workflow)workflowProgress(m.rows)
  if(!stick)log.scrollTop=switched?positions[tabKey]:prev
@@ -1131,12 +1132,47 @@ function show(m){
 }
 
 const submittedDrafts=new Map()
-function send(){
+function selectPlanMode(value){
+ $('mode').value=value
+ syncPicker();remember();update()
+}
+function planActions(m){
+ const item=m.rows.at(-1)
+ const ready=!m.working&&!m.submitting&&!m.external&&!m.error&&!m.workflow&&!item?.partial&&item?.text&&(item.type==='plan'||m.provider&&item.taskMode==='plan')
+ const host=ready&&log.lastElementChild
+ const previous=log.querySelector('.planActions')
+ if(previous&&previous.parentElement===host)return
+ previous?.remove()
+ if(!host)return
+ host.classList.add('proposal')
+ const actions=element('div','planActions')
+ const revise=element('button','',t('调整计划','Refine plan'))
+ revise.onclick=()=>{selectPlanMode('plan');draft.focus({preventScroll:true})}
+ const implement=element('button','',t('实施计划','Implement plan'))
+ implement.onclick=()=>{
+  if(working||submitting||composing||pendingPaste())return
+  if(draft.value.trim()||attachments.length){
+   $('alert').textContent=t('请先发送或清空当前草稿和附件。','Send or clear the current draft and attachments first.')
+   $('alert').hidden=false;draft.focus();return
+  }
+  selectPlanMode('agent')
+  draft.value=t('请按上一份计划实施修改，保留无关改动，并验证结果。','Implement the preceding plan, preserve unrelated changes and verify the result.')
+  change();send(item.itemId)
+ }
+ actions.append(revise,implement)
+ host.append(actions)
+}
+function send(approvedPlan){
  if(working){post('stop');return}
+ if(!workflow&&!submitting&&/^\/plan(?:\s|$)/i.test(draft.value)){
+  draft.value=draft.value.replace(/^\/plan\s*/i,'')
+  selectPlanMode('plan');change()
+  if(!draft.value.trim()&&!attachments.length){draft.focus();return}
+ }
  if($('send').disabled)return
  submittedDrafts.set(tabKey,draft.value)
  submitting=true;$('alert').hidden=true;status(workflow?t('正在准备工作流…','Preparing workflow…'):t('正在连接 Codex…','Connecting to Codex…'));update()
- post('send',{id:session,intent:intent.value,text:draft.value,model:$('model').value,effort:strength,readOnly:$('mode').value==='ask'})
+ post('send',{id:session,intent:intent.value,text:draft.value,model:$('model').value,effort:strength,planning:!workflow&&$('mode').value==='plan',approvedPlan,readOnly:$('mode').value!=='agent'})
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='chatPalette'){setPalette(m.value);return}
@@ -1148,7 +1184,7 @@ window.addEventListener('message',({data:m})=>{
  }
  if(m.kind==='pasteDone'){requests.delete(m.token);update();return}
  if(m.kind==='moveDraft'){
-  if(m.from===tabKey&&$('mode').value==='ask')prefs[m.to]={mode:'ask'}
+  if(m.from===tabKey&&['ask','plan'].includes($('mode').value))prefs[m.to]={mode:$('mode').value}
   drafts[m.to]=m.from===tabKey?draft.value:(drafts[m.from]||'')
   delete drafts[m.from];if(tabKey===m.from)draft.value=''
   remember();return
@@ -1230,7 +1266,7 @@ const levelName=x=>zh?(levelsText[x]||x):x?x.charAt(0).toUpperCase()+x.slice(1):
 const picker=$('picker'),choices=$('choices'),slider=$('effort'),current=$('currentModel')
 const selectedModel=()=>models.find(x=>x.id===$('model').value)
 const levels=()=>selectedModel()?.levels||[]
-const modeTitle=()=>$('mode').value==='ask'?t('只读','Ask'):'Agent'
+const modeTitle=()=>$('mode').value==='plan'?'Plan':$('mode').value==='ask'?t('只读','Ask'):'Agent'
 slider.setAttribute('aria-label',t('推理强度','Reasoning effort'))
 function paintLevel(){
  const all=levels(),label=service?'API':levelName(strength)
@@ -1249,6 +1285,10 @@ function syncPicker(){
  $('pickModel').dataset.source=info?.provider?'api':'codex'
  enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!draft.value.trim()
  if(service&&!workflow)draft.placeholder=info?.desc?t('发送至 ','Send to ')+info.desc+($('mode').value==='agent'?t(' · 可修改项目',' · Project editing'):t(' · 只读对话',' · Chat only')):t('请选择已启用模型','Select an enabled model')
+ if(!service&&!workflow)draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Paste images')
+ const planning=$('mode').value==='plan'
+ $('pickMode').classList.toggle('planning',planning)
+ if(planning&&!workflow)draft.placeholder=(info?.desc&&service?info.desc+' · ':'')+t('描述目标或调整计划，暂不修改文件','Describe your goal or refine the plan. No edits.')
  if(!all.includes(strength))strength=all.includes(info?.standard)?info.standard:all[0]||''
  const name=$('model').selectedOptions[0]?.text||'Codex'
  $('pickModel').querySelector('span').textContent=current.querySelector('b').textContent=name
@@ -1269,7 +1309,7 @@ function closePicker(){
 }
 function drawChoices(){
  const mode=opened==='mode'
- const opts=mode?[{id:'agent',label:'Agent',desc:service?t('依授权读写项目、运行命令','Edit files and run commands with permissions'):t('可编辑项目','Edit project files')},{id:'ask',label:t('只读','Ask'),desc:t('仅分析与回答','Read and explain')}]:models
+ const opts=mode?[{id:'agent',label:'Agent',desc:service?t('依授权读写项目、运行命令','Edit files and run commands with permissions'):t('可编辑项目','Edit project files')},{id:'plan',label:'Plan',desc:t('先规划，确认后实施','Plan before editing')},{id:'ask',label:t('只读','Ask'),desc:t('仅分析与回答','Read and explain')}]:models
  choices.replaceChildren()
  let group
  for(const opt of opts){
