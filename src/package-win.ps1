@@ -21,11 +21,11 @@ if($LASTEXITCODE){throw 'Title bar build failed'}
 $env:ELECTRON_RUN_AS_NODE='1'
 $check=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 & ./engine/VSCodium.exe "$PWD\bootstrap.cjs" $check | Out-Host
-if(!(Test-Path "$check\.codev-0.5.4")){throw 'Setup failed'}
+if(!(Test-Path "$check\.codev-0.5.5")){throw 'Setup failed'}
 Remove-Item Env:ELECTRON_RUN_AS_NODE
-7z a -tzip -mx=3 Codev-0.5.4-Windows-x64.zip Codev.exe Codev-blue.ico engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
+7z a -tzip -mx=3 Codev-0.5.5-Windows-x64.zip Codev.exe Codev-blue.ico engine languages assistant codex-chat i18n settings.json bootstrap.cjs codex.cjs README.md
 if($LASTEXITCODE){throw 'Packaging failed'}
-7z t Codev-0.5.4-Windows-x64.zip
+7z t Codev-0.5.5-Windows-x64.zip
 if($LASTEXITCODE){throw 'Verification failed'}
 $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if(!(Test-Path -LiteralPath $iscc)){
@@ -33,3 +33,6 @@ if(!(Test-Path -LiteralPath $iscc)){
 }
 & $iscc /Qp src\Codev.iss
 if($LASTEXITCODE){throw 'Installer compilation failed'}
+
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /win32icon:src\Codev.ico /resource:codex-chat\install.ps1,install.ps1 /resource:codex-chat\update.js,update.js /out:Codev-Update-Repair.exe src\RepairUpdate.cs
+if($LASTEXITCODE){throw 'Repair tool compilation failed'}

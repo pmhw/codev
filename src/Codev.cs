@@ -9,7 +9,7 @@ using System.Globalization;
 using System.Text;
 using System.Collections.Generic;
 
-[assembly: System.Reflection.AssemblyVersion("0.5.4.0")]
+[assembly: System.Reflection.AssemblyVersion("0.5.5.0")]
 [assembly: System.Reflection.AssemblyProduct("Codev")]
 class Codev : Form {
  [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -219,18 +219,18 @@ class Codev : Form {
  static int Run(string[] args){
   Application.EnableVisualStyles();
   Directory.CreateDirectory(profile);
-  Log("Codev 0.5.4, "+Environment.OSVersion+", root="+root);
+  Log("Codev 0.5.5, "+Environment.OSVersion+", root="+root);
   foreach(string item in new[]{"engine/VSCodium.exe","engine/resources/app/product.json","bootstrap.cjs","settings.json","assistant/package.json","languages/package.json","codex-chat/package.json"}){
    if(!File.Exists(Path.Combine(root,item)))throw new FileNotFoundException("Missing: "+item);
   }
   LoadLabels();
-  if(!File.Exists(Path.Combine(profile,".codev-0.5.4"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.5"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
    using(var proc=Process.Start(init)){
     var errors=proc.StandardError.ReadToEndAsync();
     if(!proc.WaitForExit(120000)){proc.Kill();throw new TimeoutException("Codev setup timed out.");}
-    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.4"))){
+    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.5"))){
      if(errors.Wait(2000))Log(errors.Result);
      throw new Exception("Codev setup failed: "+proc.ExitCode);
     }

@@ -463,7 +463,9 @@ function installDividerWheel(doc){
   logo.classList.toggle('available',!!info.newer)
   const state=busy?info.phase==='restart'?t('即将重启并恢复窗口','Restarting and restoring windows'):info.phase==='extract'?t('正在校验并解压','Verifying and extracting'):t('正在下载更新','Downloading update')
    :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成，点击图标重试','Click the icon to retry'):info.newer?t('发现新版，点击图标更新','Click the icon to update'):!valid?t('点击图标重试','Click the icon to retry'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
-  label.textContent=state;badge.textContent=busy?t('更新中','Updating'):'GitHub'
+  label.textContent=info.restartRequired&&!busy&&!checking&&!info.newer&&!info.failed
+   ?t('当前窗口 v','Window v')+info.running+t('，完全退出后重启生效',' · Quit and restart to apply'):state
+  badge.textContent=busy?t('更新中','Updating'):'GitHub'
   meter.hidden=!(busy||checking);number.textContent=busy?pct+'%':''
   card.classList.toggle('cv-loading',checking&&!busy)
   if(busy){meter.value=pct;if(!ignored)show()}else meter.removeAttribute('value')

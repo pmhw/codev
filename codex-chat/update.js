@@ -41,6 +41,49 @@ async function download(file,dest,report,signal){
  }finally{await handle.close()}
  if(n!==file.size||'sha256:'+hash.digest('hex')!==file.digest)throw Error('SHA-256 mismatch')
 }
+function alive(pid){
+ if(!Number.isSafeInteger(pid)||pid<=0||pid>2147483647)return false
+ try{process.kill(pid,0);return true}catch(e){return e.code!=='ESRCH'}
+}
+function lockInfo(lock){
+ try{
+  const age=Date.now()-fs.statSync(lock).mtimeMs
+  const raw=fs.readFileSync(lock,'utf8').trim()
+  let data
+  try{data=JSON.parse(raw)}catch{}
+  if(data?.token){
+   const running=alive(data.pid)
+   return {...data,stale:!running||(!data.installing&&age>3600000)}
+  }
+  // Legacy installers kept the extension host PID for up to two minutes after quit.
+  const running=alive(Number(raw))
+  return {stale:age>(running?3600000:150000),grace:!running?Math.ceil((150000-age)/1000):0}
+ }catch(e){if(e.code!=='ENOENT')throw e}
+}
+function acquire(lock){
+ const token=crypto.randomUUID(),guard=lock+'.recovery'
+ const write=(phase,percent,pid=process.pid)=>JSON.stringify({token,pid,phase,percent,installing:phase==='restart'&&pid!==process.pid})
+ const create=()=>{try{fs.writeFileSync(lock,write('download',0),{flag:'wx'});return true}catch(e){if(e.code!=='EEXIST')throw e;return false}}
+ if(!create()){
+  if(!lockInfo(lock)?.stale)return
+  try{fs.writeFileSync(guard,String(process.pid),{flag:'wx'})}catch(e){
+   if(e.code!=='EEXIST')throw e
+   if(lockInfo(guard)?.stale)fs.rmSync(guard,{force:true})
+   return
+  }
+  try{
+   if(lockInfo(lock)?.stale)fs.rmSync(lock,{force:true})
+   if(!create())return
+  }finally{fs.rmSync(guard,{force:true})}
+ }
+ return {
+  update(phase,percent,pid){
+   if(lockInfo(lock)?.token!==token)throw Error('Update lock lost')
+   fs.writeFileSync(lock,write(phase,percent,pid))
+  },
+  release(){if(lockInfo(lock)?.token===token)fs.rmSync(lock,{force:true})}
+ }
+}
 function updater(ctx,blocked,save){
  const v=require('vscode'),zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
  const win=process.platform==='win32',profile=p.dirname(p.dirname(ctx.extensionPath))
@@ -53,7 +96,7 @@ function updater(ctx,blocked,save){
   status.newer=/^\d+\.\d+\.\d+$/.test(status.latest)&&newerThan(status.latest,current)
   return status.newer
  }
- const version=()=>{syncVersion();return {...status,title:t('当前版本 ','Current ')+current+t('  ·  最新版本 ','  ·  Latest ')+(status.latest||t('检查中','Checking'))+(status.percent==null?'':' · '+status.percent+'%')}}
+ const version=()=>{syncVersion();return {...status,running:loaded,restartRequired:newerThan(current,loaded),title:t('当前版本 ','Current ')+current+t('  ·  最新版本 ','  ·  Latest ')+(status.latest||t('检查中','Checking'))+(newerThan(current,loaded)?t(' · 重启生效',' · Restart required'):'')+(status.percent==null?'':' · '+status.percent+'%')}}
  const emit=()=>changed.fire(version())
  const marker=p.join(profile,'window-'+process.pid+'.json'),lock=p.join(profile,'update.lock')
  const busy=()=>blocked()||v.workspace.textDocuments.some(d=>d.isDirty)||v.workspace.notebookDocuments.some(d=>d.isDirty)
@@ -65,10 +108,17 @@ function updater(ctx,blocked,save){
   })
  }
  let checking=false,last=0
+ function otherWindow(){
+  const info=lockInfo(lock)
+  if(!info||info.stale)return
+  if(info.grace>0)return t('旧版更新进程已退出，等待安装程序接管。请稍后重试，剩余 ','Waiting for the legacy installer. Retry in ')+info.grace+'s'
+  if(!Number.isFinite(info.percent))return t('其他窗口正在更新','Updating in another window')
+  return t('其他窗口更新进度 ','Another window is updating ')+info.percent+'%'
+ }
  async function check(manual){
   if(checking)return
   checking=true;status.failed=false;status.phase="checking";emit()
-  let owns=false,handed=false,temp
+  let owns,handed=false,temp
   try{
    const res=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{headers:{'User-Agent':'Codev/'+current},signal:AbortSignal.timeout(18000)})
    if(!res.ok)throw Error('GitHub HTTP '+res.status)
@@ -79,8 +129,12 @@ function updater(ctx,blocked,save){
    if(!newer){if(manual)v.window.showInformationMessage(version().title);return}
    if(!manual&&!v.workspace.getConfiguration('codev').get('autoUpdate',true))return
    if(!manual&&!v.window.state.focused){last=0;return}
-   if(fs.existsSync(lock)&&Date.now()-fs.statSync(lock).mtimeMs>3600000)fs.unlinkSync(lock)
-   try{fs.writeFileSync(lock,String(process.pid),{flag:'wx'});owns=true}catch(e){if(e.code!=='EEXIST')throw e;if(manual)v.window.showInformationMessage(t('其他窗口正在更新','Updating in another window'));return}
+   if(unsafe()){
+    if(manual)v.window.showWarningMessage(t('请先保存文件、处理草稿并等待任务结束，再点击更新。','Save all files, resolve drafts and finish tasks before updating.'))
+    return
+   }
+   owns=acquire(lock)
+   if(!owns){if(manual)v.window.showInformationMessage(otherWindow()||t('请稍后重试','Retry shortly'));return}
    if(!syncVersion())return
    if(!fs.existsSync(p.join(app,win?'Codev.exe':'Contents/MacOS/Codev')))throw Error('Codev installation not found')
    temp=fs.mkdtempSync(p.join(p.dirname(app),'.codev-update-'))
@@ -90,8 +144,8 @@ function updater(ctx,blocked,save){
     const controller=new AbortController()
     cancel.onCancellationRequested(()=>controller.abort())
     let prev=0;status.percent=0;status.phase="download";emit()
-    await download(file,zip,n=>{status.percent=Math.floor(n*.9);emit();progress.report({increment:(n-prev)*.9,message:status.percent+'%'});prev=n},AbortSignal.any([controller.signal,AbortSignal.timeout(1200000)]))
-    status.percent=94;status.phase='extract';emit()
+    await download(file,zip,n=>{status.percent=Math.floor(n*.9);owns.update('download',status.percent);emit();progress.report({increment:(n-prev)*.9,message:status.percent+'%'});prev=n},AbortSignal.any([controller.signal,AbortSignal.timeout(1200000)]))
+    status.percent=94;status.phase='extract';owns.update('extract',94);emit()
     progress.report({increment:4,message:t('正在验证并解压','Verifying and extracting')})
     const exec=require('util').promisify(cp.execFile)
     await exec(win?p.join(process.env.SystemRoot,'System32','tar.exe'):'/usr/bin/ditto',win?['-xf',zip,'-C',stage]:['-x','-k',zip,stage],{windowsHide:true})
@@ -111,17 +165,37 @@ function updater(ctx,blocked,save){
     fs.copyFileSync(p.join(ctx.extensionPath,script),p.join(temp,script))
     const bin=win?p.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'):'/bin/bash'
     const args=win?['-NoProfile','-NonInteractive','-File',p.join(temp,script)]:[p.join(temp,script)]
-    const proc=cp.spawn(bin,[...args,app,profile],{detached:true,cwd:temp,windowsHide:true,stdio:'ignore'})
+    const proc=cp.spawn(bin,[...args,app,profile,...(win?['-Handshake']:[])],{detached:true,cwd:temp,windowsHide:true,stdio:'ignore'})
     await new Promise((ok,fail)=>{proc.once('spawn',ok);proc.once('error',fail)})
+    if(win){
+     const deadline=Date.now()+15000
+     try{
+      while(!fs.existsSync(p.join(temp,'ready'))){
+       if(proc.exitCode!==null||Date.now()>deadline)throw Error(t('更新程序未就绪，已保留窗口。请检查 PowerShell 策略或使用安装包。','Installer not ready. Check PowerShell policy or use Setup.'))
+       await new Promise(r=>setTimeout(r,100))
+      }
+      if(controller.signal.aborted||unsafe()||!syncVersion())throw Error(t('已暂缓更新','Update deferred'))
+      owns.update('restart',100,proc.pid)
+      fs.writeFileSync(p.join(temp,'proceed'),'ok',{flag:'wx'})
+     }catch(error){
+      if(proc.exitCode===null){const stopped=new Promise(resolve=>proc.once('exit',resolve));proc.kill();await stopped}
+      throw error
+     }
+    }
+    if(!win)owns.update('restart',100,proc.pid)
     proc.unref();handed=true
     await v.commands.executeCommand('workbench.action.quit')
    })
   }catch(e){
+   try{fs.appendFileSync(p.join(profile,'update.log'),new Date().toISOString()+' '+status.phase+' '+current+' -> '+status.latest+' '+e.message+' '+(e.cause?.code||'')+'\n')}catch{}
    status.failed=true
    if(!status.latest)status.latest=t('暂不可用','Unavailable')
    if(manual||owns)v.window.showWarningMessage('Codev · '+e.message)
   }finally{
-   if(owns&&!handed){fs.rmSync(lock,{force:true});if(temp)fs.rmSync(temp,{recursive:true,force:true})}
+   if(owns&&!handed){
+    try{owns.release()}catch(e){console.warn('Codev update lock',e.message)}
+    if(temp)fs.promises.rm(temp,{recursive:true,force:true,maxRetries:5}).catch(e=>console.warn('Codev update cleanup',e.message))
+   }
    status.phase=null;status.percent=null;checking=false;last=status.newer&&!v.window.state.focused?0:Date.now();emit()
   }
  }
@@ -130,4 +204,4 @@ function updater(ctx,blocked,save){
  ctx.subscriptions.push(changed,v.commands.registerCommand('codev.version',()=>version()),v.commands.registerCommand('codev.update',()=>check(true)),v.window.onDidChangeWindowState(s=>{if(s.focused&&Date.now()-last>1800000)check(false)}),{dispose(){clearTimeout(initial);clearInterval(timer);clearInterval(pulse);fs.rmSync(marker,{force:true})}})
  return {version,changed}
 }
-module.exports={updater,parse,download,installedVersion}
+module.exports={updater,parse,download,installedVersion,acquire,lockInfo}
