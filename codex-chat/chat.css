@@ -565,3 +565,17 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 #turnPreview small{display:block;color:var(--blue);font-size:11px;font-variant-numeric:tabular-nums}
 #turnPreview span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){#turnPreview,.turnTick:before{transition:none}}
+
+#followBar{border-bottom:1px solid var(--edge,#383847);margin-bottom:7px;padding-bottom:7px}
+#followModes,.queuedLine{display:flex;align-items:center;gap:4px}
+#followModes button{padding:0 7px;font-size:12px;height:25px;white-space:nowrap}
+#followModes [aria-pressed=true]{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)}
+#followModes #followSend{margin-left:auto;padding:0;color:var(--blue)}
+#followSend:disabled{opacity:.35}
+#followHint{display:block;font-size:11px;line-height:1.5;color:var(--muted);margin-top:4px}
+#queuedItems{max-height:min(110px,16vh);overflow:auto}
+.queuedLine{font-size:12px;min-height:26px}
+.queuedLine span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.queuedLine small{color:var(--blue);padding:0 4px}
+#followBar button:focus-visible{outline:1px solid var(--blue)}
+@media(max-width:305px){#followModes button{padding:0 3px;font-size:11px}}

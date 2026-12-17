@@ -401,7 +401,7 @@ function activate(ctx){
   if(!a||!tabs.has(a.key))return
   if(a.key===current){
    a.unread=false
-   tell('session',{review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
+   tell('session',{follow:a.queue?.snapshot(),review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
   }
   strip()
  }
@@ -621,6 +621,7 @@ function activate(ctx){
  function finish(a,err){
   if(!a.busy)return
   const w=a.writer
+  a.queue?.dispose();a.queue=null
   cancelReviews(w)
   for(const r of a.rows)if(r.state==='inProgress')r.state='interrupted'
   a.busy=false;a.writer=null;a.turn=null;a.loading=false;a.epoch++
@@ -698,7 +699,7 @@ function activate(ctx){
      r.text+=p.delta
      if(current===a.key)tell('delta',{key:a.key,id:p.itemId,text:p.delta,type:r.type})
     }
-    if(method==='turn/completed'&&p.turn.id===a.turn){a.completed=p.turn.status==='completed';finish(a,p.turn.error?Error(p.turn.error.message):null)}
+    if(method==='turn/completed'&&p.turn.id===a.turn)a.queue?.complete(p.turn)
    }
    const writer=a.writer=new Server(notify,(k,p)=>approve(()=>a,writer,targetId,k,p))
    writer.project=cwd;writer.readOnly=!!m.readOnly;writer.cancel=new AbortController()
@@ -790,10 +791,30 @@ function activate(ctx){
    }
    if(a.writer!==writer)return
    a.turn=result.turn.id;a.attached.splice(0,sent.length);a.dirty=false
+   a.queue=require('./turn-queue')({
+    owner:a,writer,tr,update:()=>show(a),cancel:()=>cancelReviews(writer),
+    accepted:()=>{a.error='';tell('accepted',{key:a.key,id:a.id})},
+    restore:items=>{
+     a.dirty=true
+     a.attached.unshift(...items.flatMap(x=>x.files))
+     const text=items.map(x=>x.text).filter(Boolean).join('\n\n')
+     if(text)tell('restoreDraft',{key:a.key,text})
+    },
+    append:entry=>a.rows.push(asItem({type:'userMessage',id:entry.id,content:entry.input},gallery)),
+    finish:e=>finish(a,e),
+    next:async entry=>{
+     if(!v.workspace.isTrusted||norm(a.cwd)!==norm(cwd)||writer.closed||disposed)throw Error(tr('工作区已变更，待发内容已退回。','Workspace changed. Queue returned.'))
+     for(const r of a.rows)if(r.state==='inProgress')r.state='interrupted'
+     writer.stopping=false;writer.cancel=new AbortController()
+     show(a)
+     const next=await writer.request('turn/start',{...turn,threadId:targetId,input:entry.input})
+     return {id:next.turn.id,flush:()=>{for(const [k,p] of early.splice(0))notify(k,p)}}
+    }
+   })
    a.rows.push(asItem({type:'userMessage',id:result.turn.id,content:input},gallery))
    m.accepted?.();tell('accepted',{key:a.key,id:a.id});show(a);save()
    if(branch)tell('preferences',{key:a.key,model:turn.model,mode:m.readOnly?'ask':'agent',effort:turn.effort})
-   for(const [k,p] of early)notify(k,p)
+   for(const [k,p] of early.splice(0))notify(k,p)
   }catch(e){finish(a,/already has an active writer/i.test(e.message)?Error(tr('对话被其他窗口占用，草稿已保留。请稍后重试。','Chat in use. Draft kept. Try again shortly.')):e)}
  }
  async function action(m){
@@ -930,6 +951,11 @@ function activate(ctx){
   }
   if(m.kind==='manageReads'&&a.workflow&&!a.reviews?.size)return teamBusy.manageReads(a.workflow==='@auto'?a.routed:a.workflow,a.cwd,data=>askInline(a,data))
   if(m.kind==='chooseWorkflow')return chooseWorkflow(a)
+  if(m.kind==='removeQueued')return a.queue?.remove(m.entry)
+  if(m.kind==='followUp'){
+   if(!v.workspace.isTrusted||!a.queue||!a.turn||a.provider||a.workflow)throw Error(tr('当前任务已结束或不可用，草稿已保留。','Turn unavailable. Draft kept.'))
+   return a.queue.submit(m)
+  }
   if(m.kind==='send'){
    if(a.workflow)return sendWorkflow(a,m)
    if(a.provider)return providerSend(a,m)
@@ -937,7 +963,7 @@ function activate(ctx){
    return send(a,m)
   }
   if(m.kind==='stop'&&a.apiController)return a.apiController.abort()
-  if(m.kind==='stop'&&a.turn&&a.writer){cancelReviews(a.writer);return a.writer.request('turn/interrupt',{threadId:a.id,turnId:a.turn})}
+  if(m.kind==='stop'&&a.turn&&a.writer){if(a.queue?.stop())return;cancelReviews(a.writer);return a.writer.request('turn/interrupt',{threadId:a.id,turnId:a.turn})}
   if(m.kind==='commandDetail'){
    a.watch=m.id
    const info=a.details.get(m.id)

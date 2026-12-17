@@ -161,6 +161,23 @@ for(const provider of ['','demo']){
  await post(command('failed',800))
  assert.equal(await steps.getAttribute('open'),null)
 }
+const liveSession={...msg,key:'codex-live',working:true,follow:{turn:'t',items:[]}}
+await post(liveSession)
+assert(await p.locator('#followBar').isVisible())
+for(const mode of ['queue','steer','latest']){
+ await p.click('[data-follow='+mode+']')
+ await d.fill('下一条 '+mode)
+ await d.press('Enter')
+ assert.equal(await p.evaluate(()=>sent.filter(x=>x.kind==='followUp').at(-1)?.mode),mode)
+ await post({kind:'accepted',key:liveSession.key})
+ assert.equal(await d.inputValue(),'')
+}
+await post({...liveSession,follow:{turn:'t',items:[{id:'a',text:'排队第一条'},{id:'b',text:'排队第二条'}]}})
+assert.equal(await p.locator('.queuedLine').count(),2)
+await p.locator('.queuedLine button').first().click()
+assert(await p.evaluate(()=>sent.some(m=>m.kind==='removeQueued'&&m.entry==='a')))
+await post(msg)
+assert(await p.locator('#followBar').isHidden())
 assert.deepEqual(errors,[])
 console.log('PASS: IME, send, delayed acknowledgement, 25 refreshes, selection and intentional focus change')
 await b.close()

@@ -8,7 +8,7 @@
 <dialog id="lightbox"><button id="exitImage" data-i="x" aria-label="Close"></button><img id="fullImage" alt=""><div id="caption"></div></dialog><footer>
 <div id="alert" hidden></div>
 <div class="rail"><button data-do="folder" id="folder"><i data-i="folder"></i><span>Codev</span></button><button data-do="sync" id="sync"><i data-i="sync"></i><span>Codex</span></button><button data-do="review" id="review">Review</button></div>
-<div id="composer"><div id="files"></div><textarea aria-label="Codex" id="draft" rows="2" spellcheck="false"></textarea>
+<div id="composer"><div id="followBar" hidden><div id="queuedItems"></div><div id="followModes"><button data-follow="queue"></button><button data-follow="steer"></button><button data-follow="latest"></button><button id="followSend" data-i="send"></button></div><small id="followHint"></small></div><div id="files"></div><textarea aria-label="Codex" id="draft" rows="2" spellcheck="false"></textarea>
 <div class="tools">
 <select hidden id="mode"><option value="agent">Agent</option><option value="ask">Ask</option></select>
 <select hidden id="model"></select>

@@ -793,7 +793,58 @@ function status(text){
  if(text){notice=element('div','live');notice.append(element('span','shimmer',text));log.append(notice)}
  scroll()
 }
+let follow=null,followMode='queue'
+const followBar=$('followBar'),followSend=$('followSend')
+const followLabels={
+ queue:[t('排队','Queue'),t('按顺序逐条执行，停止后待发内容退回草稿','Run in order. Stop returns pending messages to draft.')],
+ steer:[t('引导','Steer'),t('补充当前任务，不开启新一轮','Guide the current turn without starting a new one.')],
+ latest:[t('优先执行','Run first'),t('中断当前任务，先执行新消息，再继续队列','Interrupt this turn, run this message, then resume the queue.')]
+}
+function renderFollow(info){
+ if(!info||!follow||info.turn!==follow.turn)followMode='queue'
+ follow=info
+ followBar.hidden=!info?.turn
+ const list=$('queuedItems')
+ list.replaceChildren()
+ if(followBar.hidden)return
+ for(const [i,item] of info.items.entries()){
+  const line=element('div','queuedLine')
+  const text=element('span','',item.text||t('图片','Image')+' × '+item.images)
+  text.title=text.textContent
+  line.append(element('small','',item.priority?t('优先','First'):String(i+1)),text)
+  if(!item.priority){
+   const remove=element('button','','×')
+   remove.title=t('移出队列','Remove from queue')
+   remove.setAttribute('aria-label',remove.title+' '+(i+1))
+   remove.onclick=()=>post('removeQueued',{entry:item.id})
+   line.append(remove)
+  }
+  list.append(line)
+ }
+ chooseFollow(followMode)
+}
+function chooseFollow(mode){
+ followMode=mode
+ for(const btn of followBar.querySelectorAll('[data-follow]')){
+  const key=btn.dataset.follow
+  btn.textContent=followLabels[key][0]
+  btn.title=followLabels[key][1]
+  btn.setAttribute('aria-pressed',String(key===mode))
+  btn.onclick=()=>{chooseFollow(key);draft.focus({preventScroll:true})}
+ }
+ $('followHint').textContent=followLabels[mode][1]
+ followSend.title=followLabels[mode][0]+' · Enter'
+ followSend.setAttribute('aria-label',followSend.title)
+}
+function sendFollow(){
+ if(!follow?.turn||followSend.disabled||composing)return
+ submittedDrafts.set(tabKey,draft.value)
+ followSend.disabled=true
+ post('followUp',{turn:follow.turn,id:session,text:draft.value,mode:followMode})
+}
+followSend.onclick=sendFollow
 function update(){
+ followSend.disabled=!follow?.turn||follow.pending||submittedDrafts.has(tabKey)||pendingPaste()||(!draft.value.trim()&&!attachments.length)
  $('send').disabled=!working&&((!draft.value.trim()&&(workflow||!attachments.length))||pendingPaste()||submitting||external||session===undefined||service&&!selectedModel())
  icon($('send'),working?'stop':'send');title($('send'),working?'stop':'send')
  document.querySelector('.tools [data-do=attach]').disabled=!!workflow&&(working||submitting)
@@ -1040,6 +1091,7 @@ function show(m){
   modelOptions();stick=positions[tabKey]==null
  }
  working=!!m.working;submitting=!!m.submitting
+ renderFollow(m.follow)
  $('alert').hidden=!m.error;$('alert').textContent=m.error||''
  external=m.external;$('title').hidden=!m.rows.length;$('title').textContent=m.name;$('title').title=m.name
  $('folder').querySelector('span').textContent=m.cwd.split(/[\\/]/).pop()||t('打开目录','Open folder')
@@ -1124,6 +1176,7 @@ window.addEventListener('message',({data:m})=>{
    delete drafts[m.key]
    if(active){draft.value='';stick=true}
   }else if(text)post('dirty',{key:m.key,value:true})
+  if(active&&follow?.turn)change()
   remember();return
  }
  if(m.kind==='removed'){submittedDrafts.delete(m.key);delete drafts[m.key];delete prefs[m.key];delete positions[m.key];api.setState({drafts,prefs});return}
@@ -1146,6 +1199,11 @@ draft.addEventListener('compositionend',()=>{composing=false})
 draft.addEventListener('blur',()=>{composing=false})
 draft.onkeydown=e=>{
  if(imeKey(e))return
+ if(e.key==='Enter'&&!e.shiftKey&&working&&follow?.turn){
+  e.preventDefault()
+  if(!e.repeat)sendFollow()
+  return
+ }
  if(e.key==='Enter'&&!e.shiftKey&&!working&&!submitting){
   e.preventDefault()
   if(!e.repeat)send()
