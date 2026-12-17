@@ -39,9 +39,9 @@ jobs:
         run: |
           $dir=Join-Path $env:RUNNER_TEMP ('Codev smoke '+[guid]::NewGuid())
           $profilePath=Join-Path $env:LOCALAPPDATA 'Codev'
-          $installer=Get-Item 'Codev-0.5.3-Windows-x64-Setup.exe'
+          $installer=Get-Item 'Codev-0.5.4-Windows-x64-Setup.exe'
           $p=Start-Process -FilePath $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.3")){
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.4")){
             Get-Content "$profilePath\startup.log" -ErrorAction SilentlyContinue
             throw "Installer smoke test failed: $($p.ExitCode)"
           }
@@ -58,7 +58,7 @@ jobs:
           if(!$launcher.HasExited){$launcher.Kill();$launcher.WaitForExit()}
           Start-Sleep -Seconds 2
           $p=Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.3")){throw 'Uninstall test failed'}
+          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.4")){throw 'Uninstall test failed'}
       - if: runner.os == 'macOS'
         run: bash src/build-mac.sh ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
@@ -86,6 +86,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(ls Codev-*.zip | wc -l)" = 3
-          test -s Codev-0.5.3-Windows-x64-Setup.exe
+          test -s Codev-0.5.4-Windows-x64-Setup.exe
           sha256sum Codev-*.zip Codev-*-Setup.exe > SHA256SUMS.txt
-          gh release create v0.5.3 Codev-*-Setup.exe Codev-*.zip SHA256SUMS.txt --title "Codev 0.5.3" --notes-file RELEASE.md --target "$GITHUB_SHA"
+          gh release create v0.5.4 Codev-*-Setup.exe Codev-*.zip SHA256SUMS.txt --title "Codev 0.5.4" --notes-file RELEASE.md --target "$GITHUB_SHA"

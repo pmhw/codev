@@ -140,7 +140,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
  const reads=new Set()
  // Keep space for implementation, review fixes and verification even after a large discovery batch.
  const unlimited=options.unlimited===true
- let limit=editing?64:20,extensions=0,checkpoint=0
+ let limit=editing?128:64,extensions=0,checkpoint=0
  if(unlimited)limit=Infinity
  let rounds=unlimited?Infinity:editing?32:12
  const initialLength=messages.length

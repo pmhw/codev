@@ -465,6 +465,7 @@ function installDividerWheel(doc){
    :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成，点击图标重试','Click the icon to retry'):info.newer?t('发现新版，点击图标更新','Click the icon to update'):!valid?t('点击图标重试','Click the icon to retry'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
   label.textContent=state;badge.textContent=busy?t('更新中','Updating'):'GitHub'
   meter.hidden=!(busy||checking);number.textContent=busy?pct+'%':''
+  card.classList.toggle('cv-loading',checking&&!busy)
   if(busy){meter.value=pct;if(!ignored)show()}else meter.removeAttribute('value')
   if(!busy&&!manual&&!visible){card.hidden=true;ignored=false}
  }
@@ -585,10 +586,17 @@ dialog.codev-provider{box-sizing:border-box;position:fixed;inset:0;margin:auto;w
 .codev-version-card .cv-row{margin-top:7px;color:#b2b6c5}
 .codev-version-card b{font:600 13px/20px Consolas,monospace;color:#eef0fc}
 .codev-version-card .cv-status{margin-top:13px;padding-top:11px;border-top:1px solid #363a46;color:#b7bff7;font-size:12px}
+.codev-version-card.cv-loading .cv-status span:first-child{display:inline-flex;align-items:center;gap:8px;animation:cv-pulse 1.1s ease-in-out infinite}
+.codev-version-card.cv-loading .cv-status span:first-child::before{content:"";width:13px;height:13px;border:2px solid #3c4357;border-top-color:#a6adfa;border-radius:50%;animation:cv-spin .75s linear infinite}
 .codev-version-card .cv-meter{display:block;appearance:none;width:100%;height:6px;margin-top:10px;border:none;border-radius:5px;overflow:hidden}
 .codev-version-card progress::-webkit-progress-bar{background:#353948}
 .codev-version-card progress::-webkit-progress-value{background:#a6adfa;border-radius:5px;transition:width .25s linear}
 .codev-version-card progress:indeterminate{appearance:auto;accent-color:#a6adfa}
+.codev-version-card.cv-loading progress:indeterminate{appearance:none;background:#353948;background-image:linear-gradient(90deg,#353948 0%,#a6adfa 45%,#353948 90%);background-size:220% 100%;animation:cv-shimmer 1.2s linear infinite}
+.codev-version-card.cv-loading progress:indeterminate::-webkit-progress-bar{background:transparent}
+@keyframes cv-spin{to{transform:rotate(360deg)}}
+@keyframes cv-pulse{50%{opacity:.62}}
+@keyframes cv-shimmer{from{background-position:200% 0}to{background-position:-20% 0}}
 `
 transform(css,s=>s.includes('codev-title-update')?s+cardCss:s+cardCss+`
 .monaco-workbench .part.titlebar .codev-title-update{background:transparent url("../../media/code-icon.svg") center/28px 28px no-repeat!important;border:0!important;position:relative;z-index:5;cursor:pointer!important;width:40px!important;height:100%;padding:0;flex:none;order:-1;-webkit-app-region:no-drag!important}
