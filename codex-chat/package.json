@@ -1,7 +1,7 @@
 {
   "name": "codex-chat",
   "publisher": "codev",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "displayName": "Codev · Codex",
   "engines": {
     "vscode": "^1.120.0"
@@ -172,6 +172,12 @@
           "type": "boolean",
           "default": true,
           "description": "%follow%"
+        },
+        "codev.codexPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "macOS Codex 可执行文件绝对路径，留空自动检测。 / Absolute Codex executable path on macOS. Leave blank for auto-detection."
         },
         "codev.autoUpdate": {
           "type": "boolean",

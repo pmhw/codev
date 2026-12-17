@@ -14,6 +14,18 @@ mkdir -p "$app/MacOS" "$res/languages"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc -framework Cocoa -framework Carbon src/Codev.m -o "$app/MacOS/Codev"
 npm ci --prefix codex-chat --ignore-scripts --no-audit --no-fund
 cp -R src/Codev.icns assistant codex-chat settings.json bootstrap.cjs README.md "$res/"
+node --test tests/mac-cli.test.cjs
+mkdir -p "$tmp/Test User/Applications/Codex.app/Contents/Resources"
+ln -s /usr/bin/true "$tmp/Test User/Applications/Codex.app/Contents/Resources/codex"
+node - "$res" "$tmp/Test User" <<'NODE'
+const [res,home]=process.argv.slice(2)
+for(const ext of ['assistant','codex-chat']){
+ const cli=require(res+'/'+ext+'/cli.js').resolveMac(home,{PATH:'/usr/bin:/bin'},'',{
+  ...require('fs'),statSync(p){if(!p.startsWith(home+'/'))throw Error('outside fixture');return require('fs').statSync(p)}
+ })
+ require('child_process').execFileSync(cli,[],{cwd:home})
+}
+NODE
 tar -xzf languages.tar.gz -C "$res/languages"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,8 +35,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Codev.icns</string>
 <key>CFBundleIdentifier</key><string>io.github.pmhw.codev</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>11</string>
-<key>CFBundleShortVersionString</key><string>0.5.6</string>
+<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleShortVersionString</key><string>0.5.7</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
@@ -39,8 +51,8 @@ node src/brand.cjs "$editor/Resources/app"
 codesign --force --sign - "$res/VSCodium.app"
 if [[ "$arch" == "$(uname -m)" ]]; then
  ELECTRON_RUN_AS_NODE=1 "$exe" "$res/bootstrap.cjs" "$tmp/test"
- test -f "$tmp/test/.codev-0.5.6"
+ test -f "$tmp/test/.codev-0.5.7"
 fi
 codesign --force --sign - "$tmp/Codev.app"
 codesign --verify "$tmp/Codev.app"
-ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.6-macOS-$arch.zip"
+ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.7-macOS-$arch.zip"

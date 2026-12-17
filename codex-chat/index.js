@@ -230,7 +230,7 @@ function activate(ctx){
      for(const r of steps)if(r.state==='inProgress')r.state='interrupted'
      const saved=steps.filter(r=>r.tool==='fileChange'&&r.state==='completed').map(r=>r.relative||r.label)
      response.text=tr('执行中断','Interrupted')+' · '+cmdLog.mask(a.error).slice(0,240)+'\n\n'+(saved.length?tr('已保存 · ','Saved · ')+saved.join(', '):tr('未确认文件改动。','No verified saves.'))
-     response.partial=false
+     response.partial=false;a.error=''
      return
     }
     const questionForCleanup=a.rows[pos-1]
@@ -548,7 +548,10 @@ function activate(ctx){
    if(saved&&saved.homeId===home.id&&saved.homeCwd===home.cwd){home.workflow=saved.homeWorkflow;home.rows=saved.homeRows||[]}
    if(selected().id&&!selected().busy)await refresh(selected(),true)
    show(selected());save()
-  }catch(e){show(selected());fail(selected(),e)}
+  }catch(e){
+   show(selected())
+   if(e.code!=='CODEV_NO_CODEX'||(!selected().provider&&!selected().workflow))fail(selected(),e)
+  }
   finally{initializing=false;for(const a of pending.splice(0))await run(a)}
  }
  const codexGrants=require('./codex-grants')(v,ctx.workspaceState,askInline)

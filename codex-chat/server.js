@@ -2,7 +2,9 @@ const {spawn}=require('child_process'),readline=require('readline')
 class Server{
  constructor(notify=()=>{},approve=async()=>({decision:'decline'}),args=['app-server']){
   this.pending=new Map();this.seq=0
-  const child=this.child=spawn(require('./cli')(),args,{windowsHide:true,stdio:['pipe','pipe','ignore']})
+  const exe=require('./cli')()
+  const mac=process.platform==='darwin'?{cwd:require('os').homedir(),env:{...process.env,PATH:[require('path').dirname(exe),process.env.PATH,'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].filter(Boolean).join(':')}}:{}
+  const child=this.child=spawn(exe,args,{...mac,windowsHide:true,stdio:['pipe','pipe','ignore']})
   const close=error=>{this.closed=true;for(const p of this.pending.values())p.reject(error);this.pending.clear()}
   child.on('error',close);child.stdin.on('error',close);child.on('exit',()=>close(Error('Codex disconnected')))
   readline.createInterface({input:child.stdout,crlfDelay:Infinity}).on('line',async line=>{
