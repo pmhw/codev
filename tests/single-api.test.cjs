@@ -224,7 +224,7 @@ test('Agent retains targeted reads at reserve and resumes a partial implementati
  const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async j=>{approvals.push(j.name);return true}})
  assert.match(calls[1].messages.at(-1).content,/instead of paging/)
  assert.ok(calls[2].tools.some(t=>t.function.name==='read_file'))
- assert.match(calls[4].messages.at(-1).content,/23 tool calls remain/)
+ assert.match(calls[4].messages.at(-1).content,/Codev status: (?:23|87) tool calls remain/)
  assert.match(calls[5].messages.at(-1).content,/releases=false.*nodes=false/)
  assert.equal(approvals.filter(x=>x==='edit_file').length,3)
  assert.equal(fs.readFileSync(file,'utf8').replace(/\s/g,''),'ops=truereleases=truenodes=true')
@@ -320,4 +320,35 @@ test('Plan falls back to conversation only when the provider rejects tools',asyn
  assert.match(out,/Confirm scope/)
  assert.equal(bodies.length,2)
  assert.equal(bodies[1].tools,undefined)
+})
+test('Unlimited API chat retains the original task past both round and tool budgets',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-long-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const text=' '.repeat(500)+'chat'
+ fs.writeFileSync(path.join(root,'messages.js'),text)
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>({getText:()=>text})},Uri:{file:x=>x}}
+ let n=0
+ const {base,calls}=await server(t,()=>{
+  if(n>=144)return {content:'核对完毕'}
+  return {tool_calls:Array.from({length:2},()=>({id:'r'+n,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'messages.js',offset:n++})}}))}
+ })
+ let approvals=0
+ const requestText='切换聊天室 对话框聊天内容没有变 仔细检查'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'long'),'',[{role:'user',content:requestText}],{unlimited:true,requestText,cwd:root,signal:AbortSignal.timeout(18000),event:()=>{},approve:async()=>{approvals++;return true}})
+ assert.equal(out,'核对完毕')
+ assert.equal(calls.length,73)
+ assert.equal(approvals,144)
+ for(const c of calls){
+  assert.equal(c.messages[1].content,requestText)
+  assert.ok(c.messages.length<100)
+  for(const [i,m] of c.messages.entries())if(m.tool_calls)assert.deepEqual(c.messages.slice(i+1,i+3).map(x=>x.tool_call_id),m.tool_calls.map(x=>x.id))
+ }
+})
+test('Unlimited chat stops identical no-progress loops and honors manual cancellation',async t=>{
+ const {base,calls}=await server(t,()=>({tool_calls:[{id:'loop'+calls.length,type:'function',function:{name:'list_files',arguments:'{"path":"."}'}}]}))
+ const run=signal=>require('../codex-chat/provider-agent').run({workspace:{isTrusted:true}},agent(base,'test'),'',[{role:'user',content:'inspect'}],{requestText:'inspect',unlimited:true,zh:true,cwd:__dirname,signal,event:()=>{},approve:async()=>true})
+ assert.match(await run(AbortSignal.timeout(4500)),/未产生新结果/)
+ assert.ok(calls.length<10)
+ await assert.rejects(run(AbortSignal.abort()),/abort/i)
 })

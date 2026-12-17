@@ -255,6 +255,11 @@ await d.dispatchEvent('compositionstart')
 await d.press('Control+v')
 await d.dispatchEvent('compositionend')
 assert.equal(await p.evaluate(()=>sent.filter(m=>m.kind==='probeCode').length),2)
+for(const key of ['teamApi','apiLimits']){
+ await p.click('[data-do="more"]')
+ await p.click('#menu [data-do="'+key+'"]')
+ assert(await p.evaluate(k=>sent.some(x=>x.kind===k),key))
+}
 assert.deepEqual(errors,[])
 console.log('PASS: IME, send, delayed acknowledgement, 25 refreshes, selection and intentional focus change')
 await b.close()

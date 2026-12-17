@@ -151,6 +151,12 @@
     "configuration": {
       "title": "Codev · Codex",
       "properties": {
+        "codev.chat.apiUnlimited": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "第三方 API 对话不限制模型请求轮数和工具调用总数。仍可停止，保留权限检查、重复空转保护及服务商限额。可能增加费用。 [配置第三方 API](command:codev.teamApi) · Remove local API chat round and tool caps. Provider charges may increase."
+        },
         "codev.chat.writerConflict": {
           "type": "string",
           "scope": "application",
@@ -160,7 +166,7 @@
             "ask"
           ],
           "default": "wait",
-          "description": "写入冲突时，等待原会话、自动分支或询问。Wait for the original thread, fork or ask when locked."
+          "description": "仅 Codex 会话写入冲突时，等待原会话、自动分支或询问。Wait for the original thread, fork or ask when locked."
         },
         "codev.chat.autoFollow": {
           "type": "boolean",

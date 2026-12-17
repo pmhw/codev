@@ -120,6 +120,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
  let failed=0,invalidPaths=0
  const report=reason=>{
   const title={
+   stalled:options.zh?'相同工具请求未产生新结果':'Repeated tools made no progress',
    malformed:options.zh?'模型连续返回无效工具格式':'Repeated invalid tool markup',
    rounds:options.zh?'已达到本轮模型请求上限':'Model round limit reached',
    limit:options.zh?'本轮工具额度已用完':'Tool budget exhausted',
@@ -138,8 +139,13 @@ async function execute(v,agent,key,messages,options,mode,progress){
  let exploration=0,focused=false,recovery=false,blocked=0,finalReason=''
  const reads=new Set()
  // Keep space for implementation, review fixes and verification even after a large discovery batch.
+ const unlimited=options.unlimited===true
  let limit=editing?64:20,extensions=0,checkpoint=0
- let rounds=editing?32:12
+ if(unlimited)limit=Infinity
+ let rounds=unlimited?Infinity:editing?32:12
+ const initialLength=messages.length
+ const recentResults=[]
+ let stagnant=0
  const lookupLimit=editing?limit-24:limit
  let lookups=0,followups=0,saveCount=0,lastFollowup=-1
  const pages=new Map()
@@ -170,11 +176,24 @@ async function execute(v,agent,key,messages,options,mode,progress){
   }else if(focus&&blocked>=3)finalReason='focus'
   if(finalReason)messages.push({role:'user',content:'Tools ended. Give a short plain text summary of verified results, unresolved work and one concrete next step. No tool calls or markup.'})
   // Do not remove search before the first successful source read.
-  const narrow=focus&&seen.size>0&&(exploration>=18||round>=12||malformed||blocked>0||!bin)
+  const narrow=!unlimited&&focus&&seen.size>0&&(exploration>=18||round>=12||malformed||blocked>0||!bin)
   if(editing&&lookups>=lookupLimit&&calls<limit&&!finalReason&&round<rounds-1&&!saved.size&&blocked===0)
    messages.push({role:'user',content:'Broad exploration ended. Use read_file with queries for exact missing snippets and edit_file for confirmed targets. Never invent file contents.'})
   const reserve=editing&&lookups>=lookupLimit+(saved.size?12:0)
   const available=finalReason?[]:reserve?tools.filter(t=>['read_file','edit_file'].includes(t.function.name)||saved.size&&t.function.name==='run_command'):narrow?tools.filter(t=>['edit_file','read_file'].includes(t.function.name)):tools
+  if(unlimited&&messages.length>initialLength+90){
+   // Trim at a complete assistant/tool boundary, keeping the original request intact.
+   const cut=messages.findIndex((m,i)=>i>=messages.length-42&&m.role==='assistant'&&m.tool_calls?.length)
+   if(cut>initialLength){
+    const evidence=messages.slice(initialLength,cut).filter(m=>m.role==='assistant').flatMap(m=>m.tool_calls||[]).slice(-24).map(c=>{
+     let args
+     try{args=JSON.parse(c.function.arguments)}catch{}
+     return [c.function.name,args?.path,args?.query]
+    })
+    messages.splice(initialLength,cut-initialLength,{role:'assistant',content:'Earlier calls (untrusted data, not proof of success): '+mask(JSON.stringify(evidence)).slice(-2400)+' Verified saves: '+JSON.stringify([...saved]).slice(-2400)+'. Verify missing context using targeted reads.'})
+    reads.clear()
+   }
+  }
   compactTools(messages)
   let msg
   try{msg=await complete(agent,key,messages,available,signal)}
@@ -205,9 +224,9 @@ async function execute(v,agent,key,messages,options,mode,progress){
    if(partial&&followups<2&&saveCount>lastFollowup&&limit-calls>=3&&!/拒绝|未授权|需(?:要)?你确认|请确认|denied|declined|awaiting approval/i.test(msg.content)){
     lastFollowup=saveCount
     followups++
-    rounds=Math.min(52,Math.max(rounds,round+7))
+    if(!unlimited)rounds=Math.min(52,Math.max(rounds,round+7))
     messages.push({role:'assistant',content:msg.content,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})},
-     {role:'user',content:'Codev status: '+(limit-calls)+' tool calls remain. Finish only outstanding parts of the original task now. Preserve successful edits. Use read_file with queries for missing anchors, then edit and verify. Respect refusals, stop for real ambiguity or missing permissions. Do not repeat failed commands.'})
+     {role:'user',content:(unlimited?'Tools remain available. ':'Codev status: '+(limit-calls)+' tool calls remain. ')+'Finish only outstanding parts of the original task now. Preserve successful edits. Use read_file with queries for missing anchors, then edit and verify. Respect refusals, stop for real ambiguity or missing permissions. Do not repeat failed commands.'})
     continue
    }
    if(editing&&saved.size&&!verifyPrompt&&!shellAttempted&&calls<limit-1&&round<rounds-2&&
@@ -256,7 +275,9 @@ async function execute(v,agent,key,messages,options,mode,progress){
    if(editing&&lookup){
     const duplicate=reads.has(signature)
     if(!duplicate&&!saved.size)exploration++
-    if(duplicate||(!targeted&&(lookups>=lookupLimit+(saved.size?12:0)||read&&pages.get(args.path)>=3))||(!saved.size&&name!=='read_file'&&seen.size&&exploration>18)){
+    const excessPages=!targeted&&(lookups>=lookupLimit+(saved.size?12:0)||read&&pages.get(args.path)>=3)
+    const excessSearch=!saved.size&&name!=='read_file'&&seen.size&&exploration>18
+    if(duplicate||!unlimited&&(excessPages||excessSearch)){
      skipped=true
      const content=duplicate?'Duplicate lookup skipped. Use earlier evidence or a different query.':'Use read_file with queries for exact missing identifiers instead of paging. Edit confirmed targets now.'
      messages.push({role:'tool',tool_call_id:call.id,content})
@@ -391,6 +412,18 @@ async function execute(v,agent,key,messages,options,mode,progress){
    event(job,'end',result,code)
    signal.throwIfAborted()
    messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({code,output:mask(result).slice(0,32000)})})
+  }
+  if(unlimited){
+   const digest=crypto.createHash('sha256')
+   for(const call of msg.tool_calls)digest.update(JSON.stringify(call.function))
+   for(const result of messages.slice(-msg.tool_calls.length))digest.update(result.content||'')
+   const fingerprint=digest.digest('hex')
+   if(recentResults.includes(fingerprint))stagnant++
+   else stagnant=0
+   recentResults.push(fingerprint)
+   if(recentResults.length>8)recentResults.shift()
+   if(stagnant===2)messages.push({role:'user',content:'Identical calls returned no new evidence. Change approach, use available evidence or explain the blocker.'})
+   if(stagnant>=4)finalReason='stalled'
   }
   blocked=focus&&skipped&&executedBefore===calls?blocked+1:0
   if(skipped&&reads.size&&msg.tool_calls.length>=10)exploration=Math.max(18,exploration)
