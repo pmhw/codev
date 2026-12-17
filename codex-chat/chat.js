@@ -373,6 +373,16 @@ function taskBadge(state,id){
  return badge
 }
 function animateTaskChanges(old,fresh){
+ const prev=old?.querySelector('.activityText'),next=fresh.querySelector('.activityText')
+ if(prev&&next&&!reducedMotion.matches){
+  const now=performance.now()
+  const start=prev.textContent!==next.textContent?now:Number(prev.dataset.entered)
+  if(now-start<240){
+   next.dataset.entered=start
+   next.animate([{opacity:.3,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],
+    {duration:240,delay:start-now,easing:'cubic-bezier(.2,.7,.25,1)'})
+  }
+ }
  const previous=new Map()
  for(const el of old?.querySelectorAll('.taskBadge')||[])previous.set(el.dataset.task,el)
  const now=performance.now()
@@ -622,7 +632,33 @@ function stream(m){
  })
 }
 
-function scroll(){if(stick){log.scrollTop=log.scrollHeight;$('down').hidden=true}}
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
+let scrollFrame=0
+function cancelReturn(){
+ if(!scrollFrame)return
+ cancelAnimationFrame(scrollFrame)
+ scrollFrame=0
+ stick=log.scrollHeight-log.scrollTop-log.clientHeight<8
+ $('down').hidden=stick
+}
+function returnToLatest(){
+ cancelReturn()
+ stick=true
+ $('down').hidden=true
+ const from=log.scrollTop,start=performance.now()
+ const distance=log.scrollHeight-log.clientHeight-from
+ if(reducedMotion.matches||distance<8){scroll();return}
+ const duration=Math.min(460,220+distance*.055)
+ function tick(now){
+  const fraction=Math.min(1,Math.max(0,(now-start)/duration))
+  const bottom=log.scrollHeight-log.clientHeight
+  log.scrollTop=bottom-(bottom-from)*Math.pow(1-fraction,3)
+  scrollFrame=fraction<1?requestAnimationFrame(tick):0
+ }
+ scrollFrame=requestAnimationFrame(tick)
+}
+for(const event of ['wheel','touchstart','pointerdown','keydown'])log.addEventListener(event,cancelReturn,{passive:true})
+function scroll(){if(stick&&!scrollFrame){log.scrollTop=log.scrollHeight;$('down').hidden=true}}
 let viewWidth=log.clientWidth,viewHeight=log.clientHeight,anchor
 function rememberReadingPoint(){
  if(stick||!log.clientWidth){anchor=null;return}
@@ -650,6 +686,7 @@ function onViewportChange(){
 }
 new ResizeObserver(onViewportChange).observe(log)
 log.onscroll=()=>{
+ if(scrollFrame)return
  if(viewWidth!==log.clientWidth||viewHeight!==log.clientHeight)return
  stick=log.scrollHeight-log.scrollTop-log.clientHeight<8
  $('down').hidden=stick
@@ -893,6 +930,7 @@ function show(m){
  const changedTab=tabKey!==m.key
  const switched=changedTab||session!==m.id||workflow!==(m.workflow||'')
  if(switched){
+  cancelReturn()
   if(tabKey)positions[tabKey]=stick?null:log.scrollTop
   session=m.id;tabKey=m.key;service=m.provider||'';workflow=m.workflow||''
   intent.hidden=!workflow;intent.value=prefs[tabKey]?.intent||'auto'
@@ -1027,7 +1065,7 @@ document.onclick=e=>{
  const b=e.target.closest('[data-do]'),k=b?.dataset.do
  $('menu').hidden=k==='more'?!$('menu').hidden:true
  if(!k||k==='more')return
- if(k==='down'){stick=true;scroll();return}
+ if(k==='down'){returnToLatest();return}
  if(k==='send'){if(!composing){draft.focus({preventScroll:true});send()}return}
  $('alert').hidden=true;post(k,k.startsWith('project')?{model:$('model').value}:{})
 }

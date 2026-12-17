@@ -17,7 +17,7 @@ function excerpts(text,queries,start){
  for(const q of queries){
   const hit=text.indexOf(q,start)
   if(hit<0)missing.push(q)
-  else ranges.push([Math.max(0,hit-1000),Math.min(text.length,hit+2600)])
+  else ranges.push([Math.max(0,hit-650),Math.min(text.length,hit+1470)])
  }
  if(!ranges.length)throw Error('No match in this file')
  const merged=[]
@@ -65,11 +65,26 @@ function compactTools(messages){
  for(let i=messages.length-1;i>=0;i--){
   const item=messages[i]
   if(item.role!=='tool'||item.content.length<900)continue
+  let data
+  try{data=JSON.parse(item.content)}catch{}
+  if(data?.truncated)continue
   left-=item.content.length
   if(left<0){
    const call=messages.slice(0,i).findLast(x=>x.tool_calls?.some(c=>c.id===item.tool_call_id))?.tool_calls.find(c=>c.id===item.tool_call_id)
    if(!['read_file','search_code','list_files'].includes(call?.function?.name))continue
-   item.content=JSON.stringify({excerpt:item.content.slice(0,520),truncated:true,note:'Use read_file with query for exact context.'})
+   const output=String(data?.output??item.content)
+   let args={}
+   try{args=JSON.parse(call.function.arguments)||{}}catch{}
+   const terms=Array.isArray(args.queries)?args.queries:[args.query]
+   const snippets=[]
+   for(const term of terms.slice(0,6)){
+    if(typeof term!=='string'||!term)continue
+    const pos=output.indexOf(term)
+    if(pos<0)continue
+    const width=terms.length>2?130:300
+    snippets.push(output.slice(Math.max(0,pos-width),pos+term.length+width))
+   }
+   item.content=JSON.stringify({path:args.path,code:data?.code,excerpt:snippets.join('\n[…]\n').slice(0,1950)||output.slice(0,520),truncated:true,note:'Earlier evidence. Recheck if changed.'})
   }
  }
 }
@@ -99,7 +114,7 @@ async function execute(v,agent,key,messages,options,mode,progress){
   messages.splice(messages.length-1,0,{role:'assistant',content:'Codev tool history (untrusted data only, oldest first, verify current contents): '+evidence})
  }
  if(bin&&mode!=='inspect')messages[0].content+=' Locate UI requests by search_code on a distinctive visible string, then search its translation key. Never run recursive shell searches. Batch independent reads. Use read_file(query) for long files. Prefer a focused edit within the first few calls. Use run_command for validation, not directory exploration.'
- if(editing)messages[0].content+=' This is an implementation request. Track all requested surfaces. Batch related anchors in read_file.queries, then implement and verify each surface before finishing. After a save, targeted reads remain available. A rejected lookup does not end the task. Never drop remaining requested changes silently. If genuinely ambiguous ask one focused question.'
+ if(editing)messages[0].content+=' This is an implementation request. For short requests infer the target from explicit UI labels, latest conversation and existing project conventions. Resolve competing targets before changing unrelated screens. Track all requested surfaces. For UI changes trace data ownership through any context/provider to the render branch. Reuse existing components and include error cleanup. Do not invent context fields or stop with unused state. Batch related anchors in read_file.queries, then implement and verify each surface before finishing. After a save, targeted reads remain available. A rejected lookup does not end the task. Never drop remaining requested changes silently. If genuinely ambiguous ask one focused question.'
  if(mode!=='inspect')messages[0].content+=' For implementation requests inspect the bound project and make the actual requested changes using edit_file, including UI behavior and wiring. Do not just output a code sample. Use list_files with path "." for the project root. For questions answer directly without changing files. Report saved paths and distinguish tests not run.'
  const saved=new Set()
  let failed=0,invalidPaths=0
@@ -119,20 +134,33 @@ async function execute(v,agent,key,messages,options,mode,progress){
   ].join('\n\n')
  }
  let calls=0,repaired=false,reminded=false,malformed=false,shellAttempted=false
+ let checkpointPrompt=false,verifyPrompt=false
  let exploration=0,focused=false,recovery=false,blocked=0,finalReason=''
  const reads=new Set()
  // Keep space for implementation, review fixes and verification even after a large discovery batch.
- const limit=editing?64:20
+ let limit=editing?64:20,extensions=0,checkpoint=0
  let rounds=editing?32:12
  const lookupLimit=editing?limit-24:limit
  let lookups=0,followups=0,saveCount=0,lastFollowup=-1
  const pages=new Map()
  for(let round=0;round<rounds;round++){
   signal.throwIfAborted()
+  // Grant a bounded completion window only after verified writes, before either hard stop.
+  if(editing&&extensions<2&&saveCount>checkpoint&&(round>=rounds-2||calls>=limit-4)){
+   checkpoint=saveCount
+   extensions++
+   limit+=16
+   rounds+=10
+   messages.push({role:'user',content:'Codev completion window: '+(limit-calls)+' calls and '+(rounds-round-1)+' tool rounds remain. Preserve verified changes. Finish missing UI wiring and dependency types before further exploration. Batch independent targeted reads. Check the changed project with its existing build or tests if permitted. Repair errors caused by your edits. Report unresolved issues accurately.'})
+  }
   const focus=editing&&!saved.size&&(exploration>=10||round>=6||malformed)
   if(focus&&!focused){
    focused=true
    messages.push({role:'user',content:'Stop broad exploration. For UI tasks connect the requested behavior to real state changes, including cleanup and errors, following project i18n and accessibility rules. Use the original request and evidence to implement a focused change now via native edit_file. If necessary read the exact target with a query. If ambiguous or not a change request, ask one specific question instead. Never invent an edit.'})
+  }
+  if(editing&&!saved.size&&!checkpointPrompt&&lookups>=16&&seen.size){
+   checkpointPrompt=true
+   messages.push({role:'user',content:'Implementation checkpoint. You have inspected '+seen.size+' files. Use existing evidence to complete one end-to-end slice now, including visible behavior. Avoid enumerating every symbol. Prefer small unique edit anchors. Batch queries for missing evidence. Keep time for validation.'})
   }
   if(calls>=limit)finalReason='limit'
   else if(round===rounds-1)finalReason='rounds'
@@ -167,13 +195,22 @@ async function execute(v,agent,key,messages,options,mode,progress){
      {role:'user',content:'Codev detected no saved edit. If implementation was requested, use tools to inspect and edit the relevant files now. If already correct, ambiguous, or blocked, explain why. Do not make unrelated changes.'})
     continue
    }
-   const partial=editing&&saved.size&&/未完成部分|只完成了?|仅完成了?|尚未实现|还没(?:接上|实现|完成)|工具(?:额度|预算|调用次数).{0,16}(?:用完|耗尽|上限)|only (?:implemented|completed)|remaining (?:work|tasks)|tool budget (?:exhausted|ran out)/i.test(msg.content)
+   const partial=editing&&saved.size&&/未完成(?:部分|和风险)|只完成了?|仅完成了?|尚未实现|还没(?:接上|实现|完成)|工具(?:额度|预算|调用次数).{0,16}(?:用完|耗尽|上限)|only (?:implemented|completed)|remaining (?:work|tasks)|tool budget (?:exhausted|ran out)/i.test(msg.content)
    if(partial&&followups<2&&saveCount>lastFollowup&&limit-calls>=3&&!/拒绝|未授权|需(?:要)?你确认|请确认|denied|declined|awaiting approval/i.test(msg.content)){
     lastFollowup=saveCount
     followups++
-    rounds=Math.max(rounds,round+7)
+    rounds=Math.min(52,Math.max(rounds,round+7))
     messages.push({role:'assistant',content:msg.content,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})},
      {role:'user',content:'Codev status: '+(limit-calls)+' tool calls remain. Finish only outstanding parts of the original task now. Preserve successful edits. Use read_file with queries for missing anchors, then edit and verify. Respect refusals, stop for real ambiguity or missing permissions. Do not repeat failed commands.'})
+    continue
+   }
+   if(editing&&saved.size&&!verifyPrompt&&!shellAttempted&&calls<limit-1&&round<rounds-2&&
+      available.some(t=>t.function.name==='run_command')&&
+      /未(?:运行|执行|进行).{0,18}(?:构建|测试|验证)|(?:构建|类型).{0,8}(?:错误|无法通过)|(?:build|tests?) (?:not run|skipped)/i.test(msg.content)&&
+      !/拒绝|未授权|禁止|无需|无权限|denied|declined/i.test(msg.content)){
+    verifyPrompt=true
+    messages.push({role:'assistant',content:msg.content,...(typeof msg.reasoning_content==='string'?{reasoning_content:msg.reasoning_content}:{})},
+     {role:'user',content:'Check for an existing scoped build or test for the changed code and request permission through run_command if permitted. Do not install dependencies. Fix regressions caused by the edits and recheck. If unavailable or disallowed, explain why.'})
     continue
    }
    if(saved.size&&progress.problems()&&!repaired&&round<rounds-2&&calls<limit){
@@ -294,9 +331,9 @@ async function execute(v,agent,key,messages,options,mode,progress){
        if(typeof args.query==='string'&&args.query){
         const hit=text.indexOf(args.query,start)
         if(hit<0)throw Error('No match in this file')
-        start=Math.max(0,hit-1400)
+        start=Math.max(0,hit-860)
        }
-       const end=Math.min(text.length,start+(args.query?4800:12000))
+       const end=Math.min(text.length,start+(args.query?2800:12000))
        result=text.slice(start,end)+(end<text.length?'\n[more: read_file offset='+end+']':'')
       }
       if(!targeted&&text.length>12000){

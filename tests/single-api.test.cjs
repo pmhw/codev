@@ -253,3 +253,28 @@ test('Mixed line endings pause an unsafe disk edit without a retry loop',async t
  assert.equal(calls.length,2)
  assert.equal(fs.readFileSync(file,'utf8'),source)
 })
+test('A long implementation keeps targeted evidence and can finish beyond 63 calls and 32 rounds',async t=>{
+ const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'codev-checkpoint-')))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const file=path.join(root,'Updates.tsx')
+ let text=' '.repeat(2200)+'const loading=false\nconst skeleton=false\n'+' '.repeat(3000)
+ fs.writeFileSync(file,text)
+ const doc={getText:()=>text,positionAt:x=>x,save:async()=>{fs.writeFileSync(file,text);return true}}
+ const v={workspace:{isTrusted:true,openTextDocument:async()=>doc,applyEdit:async e=>{text=text.slice(0,e.range.start)+e.after+text.slice(e.range.end);return true}},Uri:{file:x=>x},Range:class{constructor(start,end){Object.assign(this,{start,end})}},WorkspaceEdit:class{replace(uri,range,after){Object.assign(this,{range,after})}}}
+ let n=0
+ const call=(name,args)=>({id:'c'+(++n),type:'function',function:{name,arguments:JSON.stringify({path:'Updates.tsx',...args})}})
+ const read=()=>call('read_file',{query:'loading',offset:n})
+ const save=k=>call('edit_file',{before:k+'=false',after:k+'=true'})
+ const replies=Array.from({length:27},()=>({tool_calls:[read(),read()]}))
+ replies.push({tool_calls:[save('loading'),read(),read()]},{tool_calls:[read(),read(),read()]},{tool_calls:[read(),read(),read()]},
+  {content:'未完成和风险：骨架屏还没接上。'},{tool_calls:[call('read_file',{queries:['loading','skeleton']})]},
+  {tool_calls:[save('skeleton')]},{content:'界面已接入'})
+ const {base,calls}=await server(t,()=>replies.shift()||{content:'unexpected'})
+ const requestText='云更新面板界面加载数据的时候制作一些加载动画'
+ const out=await require('../codex-chat/provider-agent').run(v,agent(base,'test'),'',[{role:'user',content:requestText}],{requestText,zh:true,cwd:root,signal:new AbortController().signal,event:()=>{},approve:async()=>true})
+ assert.match(out,/界面已接入/)
+ assert.match(calls.at(-1).messages.find(m=>m.role==='tool').content,/loading=false/)
+ assert.ok(calls.at(-1).messages.some(m=>m.content?.includes('Codev completion window')))
+ assert.equal(fs.readFileSync(file,'utf8').trim(),'const loading=true\nconst skeleton=true')
+})
