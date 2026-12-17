@@ -234,13 +234,18 @@ button.thumbnail,.user button.thumbnail,#files button.thumbnail{display:block;ov
 #currentModel[aria-expanded=true] i{transform:none}
 #picker #currentModel i svg{width:15px;color:#a6afc5}
 #levels{padding:10px 9px 4px}
-.scale{height:26px;position:relative;--fill:#7499f4}
-.scale:before{content:"";position:absolute;inset:3px 0;border-radius:20px;background:linear-gradient(90deg,#6289ec,var(--fill) var(--pct),#383f52 var(--pct))}
-#dots{position:absolute;inset:0 12px;display:flex;justify-content:space-between;align-items:center}
-#dots i{width:4px;height:4px;background:#d2ddff88;border-radius:100%}
+.scale{height:26px;position:relative;--fill:#7499f4;--slide:235ms cubic-bezier(.22,.75,.22,1)}
+.scale:before{content:"";position:absolute;inset:3px 0;border-radius:20px;background:#383f52}
+#dots{position:absolute;inset:0 12px;pointer-events:none}
+#dots:before{content:"";position:absolute;top:3px;bottom:3px;left:-12px;width:calc(12px + var(--pct));border-radius:20px 0 0 20px;background:linear-gradient(90deg,#6289ec,var(--fill));transition:width var(--slide)}
+#dots i{position:absolute;top:11px;left:var(--at);margin-left:-2px;width:4px;height:4px;background:#d2ddff88;border-radius:100%}
+#dots:after{content:"";position:absolute;top:1px;left:var(--pct);margin-left:-12px;width:24px;height:24px;border-radius:50%;border:2px solid #f0c679;background:#fff;box-shadow:0 2px 6px #10142665;transition:left var(--slide),transform .15s ease,box-shadow .15s ease}
+.scale:active #dots:after{transform:scale(1.08);box-shadow:0 2px 8px #10142680,0 0 0 3px #93acff24}
+.scale.dragging{--slide:0s}
+@media(prefers-reduced-motion:reduce){#dots:before,#dots:after{transition:none}.scale:active #dots:after{transform:none}}
 #effort{appearance:none;position:relative;width:100%;height:26px;margin:0;cursor:pointer;background:transparent;border-radius:20px;outline:none;touch-action:pan-y}
 #effort:focus-visible{outline:1px solid #b4caff;outline-offset:3px}
-#effort::-webkit-slider-thumb{appearance:none;width:24px;height:24px;border-radius:50%;border:2px solid #f0c679;background:#fff;box-shadow:0 2px 6px #10142665}
+#effort::-webkit-slider-thumb{appearance:none;width:24px;height:24px;background:transparent;border:0}
 .ends{display:flex;justify-content:space-between;padding:5px 2px 0;color:#aab2c6;font-size:11px}
 #choices{overflow:auto;max-height:clamp(88px,36vh,286px);overscroll-behavior:contain}
 #picker:not(.modeOnly) #choices{border-top:1px solid #383d49;margin-top:6px;padding-top:6px}

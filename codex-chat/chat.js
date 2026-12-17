@@ -1440,12 +1440,35 @@ const selectedModel=()=>models.find(x=>x.id===$('model').value)
 const levels=()=>selectedModel()?.levels||[]
 const modeTitle=()=>$('mode').value==='plan'?'Plan':$('mode').value==='ask'?t('只读','Ask'):'Agent'
 slider.setAttribute('aria-label',t('推理强度','Reasoning effort'))
+const scaleTrack=slider.parentElement
+let effortPointer=null
+slider.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0)return
+ effortPointer={id:e.pointerId,x:e.clientX}
+ slider.setPointerCapture(e.pointerId)
+})
+slider.addEventListener('pointermove',e=>{
+ if(e.pointerId!==effortPointer?.id)return
+ if(!scaleTrack.classList.contains('dragging')&&Math.abs(e.clientX-effortPointer.x)<3)return
+ const rect=$('dots').getBoundingClientRect()
+ if(!rect.width)return
+ scaleTrack.classList.add('dragging')
+ scaleTrack.style.setProperty('--pct',Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))*100+'%')
+})
+function settleEffort(e){
+ if(!effortPointer||e.pointerId!=null&&e.pointerId!==effortPointer.id)return
+ effortPointer=null
+ scaleTrack.classList.remove('dragging')
+ paintLevel()
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])slider.addEventListener(event,settleEffort)
+window.addEventListener('blur',settleEffort)
 function paintLevel(){
  const all=levels(),label=service?'API':levelName(strength)
  const n=Math.max(0,all.indexOf(strength))
  slider.value=String(n)
  const pct=all.length>1?n/(all.length-1)*100:0
- slider.parentElement.style.setProperty('--pct',pct+'%')
+ if(!scaleTrack.classList.contains('dragging'))scaleTrack.style.setProperty('--pct',pct+'%')
  slider.setAttribute('aria-valuetext',label||'—')
  $('pickModel').querySelector('small').textContent=current.querySelector('small').textContent=label
  const name=$('model').selectedOptions[0]?.text||'Codex'
@@ -1471,7 +1494,11 @@ function syncPicker(){
  const ends=$('levels').querySelector('.ends')
  ends.firstChild.textContent=levelName(all[0]||'')
  ends.lastChild.textContent=levelName(all.at(-1)||'')
- $('dots').replaceChildren(...all.map(()=>element('i')))
+ $('dots').replaceChildren(...all.map((_,i)=>{
+  const dot=element('i')
+  dot.style.setProperty('--at',i/Math.max(1,all.length-1)*100+'%')
+  return dot
+ }))
  paintLevel()
  if(opened)drawChoices()
 }
