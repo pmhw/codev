@@ -17,7 +17,9 @@ function activate(ctx){
  let teamBusy=()=>false
  try{teamBusy=require('./team')(v,ctx)}catch(e){console.error('Codev team unavailable',e.message)}
  const gallery=require('./images').createGallery()
- const describe=a=>a.attached.map(gallery.describe)
+ const snippets=require('./snippets')
+ const candidates=new Map()
+ const describe=a=>a.attached.map(x=>x.snippet?{name:x.name,code:{id:x.snippet.id,raw:x.snippet.raw,count:x.snippet.count,linked:!!x.snippet.source}}:gallery.describe(x))
  const present=a=>{if(current===a.key)tell('attachments',{key:a.key,items:describe(a)});strip()}
 
  let lastRoute,view,reader,ready=false,models=[],pending=[],current='home',initializing=false,sequence=0,projects=[],disposed=false
@@ -840,6 +842,36 @@ function activate(ctx){
    const src=await gallery.read(m.ref)
    tell('imageData',{ref:m.ref,src:src||null});return
   }
+  if(m.kind==='probeCode'){
+   const dest=tabs.get(m.key)
+   let item
+   try{
+    if(!dest||current!==dest.key||dest.busy&&!dest.turn)return
+    const editors=new Set([v.window.activeTextEditor,...(v.window.visibleTextEditors||[])])
+    for(const editor of editors){
+     item=snippets.snippet(m.text,dest.cwd,editor,m.code)
+     if(item?.snippet.source)break
+    }
+    if(dest.workflow&&(!item?.snippet.source||dest.attached.length||dest.busy||!v.workspace.isTrusted))item=null
+    if(item){
+     candidates.set(m.token,{dest,item,cwd:dest.cwd,workflow:dest.workflow})
+     if(candidates.size>16)candidates.delete(candidates.keys().next().value)
+     setTimeout(()=>{if(candidates.get(m.token)?.item===item)candidates.delete(m.token)},4000)
+    }
+   }finally{tell('codeMatch',{token:m.token,key:m.key,match:!!item})}
+   return
+  }
+  if(m.kind==='commitCode'){
+   const record=candidates.get(m.token)
+   candidates.delete(m.token)
+   const dest=tabs.get(m.key)
+   if(record&&record.dest===dest&&current===m.key&&dest.cwd===record.cwd&&dest.workflow===record.workflow&&!(dest.busy&&!dest.turn)&&!(dest.workflow&&(dest.busy||dest.attached.length))){
+    snippets.attach(dest,record.item)
+    tell('codeAdded',{key:m.key,token:m.token,items:describe(dest),id:record.item.snippet.id})
+    strip()
+   }else tell('pasteDone',{key:m.key,token:m.token})
+   return
+  }
   if(m.kind==='pasteImages'){
    const dest=tabs.get(m.key)
    try{
@@ -997,6 +1029,14 @@ function activate(ctx){
    }
    present(a);return
   }
+  if(m.kind==='openSnippet'){
+   const item=a.attached.find(x=>x.snippet?.id===m.id),source=item?.snippet.source
+   if(!source||!a.cwd||!contains(a.cwd,source.file))return
+   const doc=await v.workspace.openTextDocument(v.Uri.file(source.file))
+   const end=Math.min(doc.lineCount,source.last)-1
+   const selection=new v.Range(Math.min(source.line,end),0,end,doc.lineAt(end).text.length)
+   return v.window.showTextDocument(doc,{selection,preview:true})
+  }
   if(m.kind==='copy'&&typeof m.text==='string')return v.env.clipboard.writeText(m.text)
   if(m.kind==='folder')return v.commands.executeCommand('vscode.openFolder',a.cwd?v.Uri.file(a.cwd):undefined,{forceNewWindow:true})
   if(['projectMemory','projectUndo','projectAudit','projectVisual'].includes(m.kind)){
@@ -1043,12 +1083,22 @@ function activate(ctx){
   if(m.kind==='close')return v.commands.executeCommand('workbench.action.closeAuxiliaryBar')
   if(a.busy&&!a.turn)return
   const attached=a.attached
-  if(m.kind==='remove'){attached.splice(m.index,1);gallery.prune(tabs)}
+  if(m.kind==='remove'){
+   const index=m.snippet?attached.findIndex(x=>x.snippet?.id===m.snippet):m.index
+   if(index>=0)attached.splice(index,1)
+   gallery.prune(tabs)
+  }
   if(m.kind==='context'){
    const e=v.window.activeTextEditor
    if(!e||e.selection.isEmpty)throw Error(tr('请先选中一段代码。','Select code first.'))
-   const name=path.basename(e.document.fileName)+':'+(e.selection.start.line+1)
-   attached.push({name,input:{type:'text',text:name+'\n'+e.document.getText(e.selection),text_elements:[]}})
+   const text=e.document.getText(e.selection)
+   const item=snippets.snippet(text,a.cwd,e,true)
+   if(a.workflow&&(!item?.snippet.source||attached.length||!v.workspace.isTrusted))throw Error(tr('请选中当前项目的代码并移除原有附件。','Select code in this project and remove other attachments.'))
+   if(item)snippets.attach(a,item)
+   else{
+    const name=path.basename(e.document.fileName)+':'+(e.selection.start.line+1)
+    attached.push({name,input:{type:'text',text:name+'\n'+text,text_elements:[]}})
+   }
   }
   if(m.kind==='attach'&&a.workflow){
    if(a.busy)return

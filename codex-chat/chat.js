@@ -189,9 +189,23 @@ function files(items){
  $('files').replaceChildren()
  attachments.forEach((f,index)=>{
   const name=typeof f==='string'?f:f.name,box=element('div',f.preview?'attachment photo':'attachment')
-  if(f.preview)box.append(thumbnail(f.preview,true))
+  if(f.code){
+   box.classList.add('codeChip')
+   const label=f.code.linked?name:t('代码片段 · '+f.code.count+' 行','Snippet · '+f.code.count+' lines')
+   const chip=element(f.code.linked?'button':'span','snippetName',label)
+   chip.title=(f.code.linked?t('转到源码','Go to source')+' · ':'')+label+'\n'+f.code.raw.slice(0,440)
+   if(f.code.linked)chip.onclick=()=>post('openSnippet',{id:f.code.id})
+   const plain=element('button','asText','Aa')
+   plain.title=t('在光标处转为纯文本','Insert as plain text at cursor')
+   plain.setAttribute('aria-label',plain.title)
+   plain.onclick=()=>{
+    draft.setRangeText(f.code.raw,draft.selectionStart,draft.selectionEnd,'end')
+    post('remove',{snippet:f.code.id});change();draft.focus({preventScroll:true})
+   }
+   box.append(chip,plain)
+  }else if(f.preview)box.append(thumbnail(f.preview,true))
   else box.append(element('span','',name))
-  const close=action('x',()=>post('remove',{index}))
+  const close=action('x',()=>post('remove',{index,snippet:f.code?.id}))
   close.title=t('移除','Remove')+' '+name;close.setAttribute('aria-label',close.title)
   box.append(close);$('files').append(box)
  })
@@ -226,9 +240,70 @@ async function readClipboard(key){
   if(pics.length)await pasteImages(pics,key)
  }catch{if(key===tabKey)localError(t('未能读取剪贴板图片。请尝试拖入图片或使用回形针。','Clipboard unavailable. Drop the image or use Attach.'))}
 }
+// Keep the browser's native paste and undo path until a source match is confirmed.
+const codePastes=new Map()
+let plainUntil=0
+function selectedText(){
+ const active=document.activeElement
+ if(active?.matches('textarea,input')){
+  if(active.type==='password')return ''
+  if(active.selectionStart!==active.selectionEnd)return active.value.slice(active.selectionStart,active.selectionEnd)
+ }
+ const sel=getSelection()
+ return sel&&!sel.isCollapsed?sel.toString():''
+}
+document.addEventListener('keydown',e=>{
+ if(imeKey(e)||!(e.ctrlKey||e.metaKey)||e.altKey)return
+ const key=e.key.toLowerCase()
+ if(key==='v'){plainUntil=e.shiftKey?performance.now()+900:0;return}
+ if(key==='i'&&e.shiftKey){
+  const selection=getSelection(),text=selectedText()
+  if(!text||!log.contains(selection?.anchorNode)||!log.contains(selection?.focusNode))return
+  e.preventDefault();e.stopPropagation()
+  const quote=text.trim().split(/\r?\n/).map(s=>'> '+s).join('\n')
+  draft.setRangeText((draft.selectionStart?'\n':'')+quote+'\n\n',draft.selectionStart,draft.selectionEnd,'end')
+  change();draft.focus({preventScroll:true});return
+ }
+ if(key==='a'&&!e.shiftKey&&!e.target.closest('textarea,input,[contenteditable=true]')){
+  e.preventDefault();e.stopPropagation()
+  const range=document.createRange();range.selectNodeContents(log)
+  const sel=getSelection();sel.removeAllRanges();sel.addRange(range);return
+ }
+ if(key!=='c'||e.shiftKey)return
+ const text=selectedText()
+ if(!text)return
+ e.preventDefault();e.stopPropagation();post('copy',{text})
+},true)
+document.addEventListener('copy',e=>{
+ const text=selectedText()
+ if(!text||!e.clipboardData)return
+ e.preventDefault()
+ e.clipboardData.setData('text/plain',text)
+},true)
+function finishProbe(token){
+ codePastes.delete(token);requests.delete(token);update()
+}
+function pastedRange(item){
+ if(!item||item.key!==tabKey||composing||submitting)return false
+ return draft.value.startsWith(item.prefix+item.text)
+}
+function detectPaste(e){
+ if(e.target!==draft||submitting||composing||!tabKey||draft.selectionStart!==draft.selectionEnd)return
+ const text=e.clipboardData?.getData('text/plain')?.replace(/\r\n?/g,'\n')
+ if(!text?.trim()||text.length>20000)return
+ const token=++pasteCounter
+ const prefix=draft.value.slice(0,draft.selectionStart)
+ codePastes.set(token,{prefix,text,key:tabKey})
+ requests.set(token,tabKey)
+ const code=Array.from(e.clipboardData.types).includes('vscode-editor-data')||!!e.clipboardData.getData('text/html')?.match(/<pre\b[^>]*>\s*<code\b/i)
+ post('probeCode',{token,text,code})
+ setTimeout(()=>{if(codePastes.has(token))finishProbe(token)},3000)
+}
 document.addEventListener('paste',e=>{
  clearTimeout(pasteTimer)
+ if(performance.now()<plainUntil){plainUntil=0;return}
  const pics=imageFiles(e.clipboardData)
+ if(!pics.length)detectPaste(e)
  if(pics.length){
   e.preventDefault();e.stopPropagation()
   if(!submitting){
@@ -1182,7 +1257,26 @@ window.addEventListener('message',({data:m})=>{
   for(const img of document.querySelectorAll('img[data-ref]'))if(img.dataset.ref===m.ref)applyImage(img,m.src)
   return
  }
- if(m.kind==='pasteDone'){requests.delete(m.token);update();return}
+ if(m.kind==='codeMatch'){
+  if(m.match&&m.key===tabKey&&pastedRange(codePastes.get(m.token)))post('commitCode',{token:m.token})
+  else finishProbe(m.token)
+  return
+ }
+ if(m.kind==='codeAdded'){
+  const item=codePastes.get(m.token)
+  if(item&&m.key!==tabKey&&drafts[m.key]?.startsWith(item.prefix+item.text)){
+   drafts[m.key]=item.prefix+drafts[m.key].slice(item.prefix.length+item.text.length)
+   remember()
+  }
+  if(m.key===tabKey){
+   if(pastedRange(item))draft.setRangeText('',item.prefix.length,item.prefix.length+item.text.length,'preserve')
+   files(m.items);change()
+   const chip=$('files').children[m.items.findIndex(x=>x.code?.id===m.id)]
+   if(chip&&!reducedMotion.matches)chip.animate([{opacity:.35,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:200,easing:'ease-out'})
+  }
+  finishProbe(m.token);return
+ }
+ if(m.kind==='pasteDone'){finishProbe(m.token);return}
  if(m.kind==='moveDraft'){
   if(m.from===tabKey&&['ask','plan'].includes($('mode').value))prefs[m.to]={mode:$('mode').value}
   drafts[m.to]=m.from===tabKey?draft.value:(drafts[m.from]||'')

@@ -588,3 +588,14 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .planActions button:last-child{background:var(--blue);color:#141520;font-weight:600}
 .planActions button:hover{filter:brightness(1.09)}
 .planActions button:focus-visible{outline:1px solid var(--blue);outline-offset:2px}
+
+#log,#log .prose,#log pre,#log .steps,#log .userText,.teamOutput{user-select:text;-webkit-user-select:text}
+#log button,#log .actions,#log .codeTitle{user-select:none;-webkit-user-select:none}
+#log ::selection,#draft::selection{background:color-mix(in srgb,var(--blue) 35%,transparent);color:inherit}
+#files .codeChip{border:1px solid color-mix(in srgb,var(--blue) 22%,transparent);background:color-mix(in srgb,var(--blue) 9%,transparent);color:var(--ink);gap:4px;min-width:0}
+.codeChip:before{content:"</>";font:600 11px Consolas,monospace;color:var(--blue)}
+#files .codeChip .snippetName,#files .codeChip .asText{background:none;margin:0;padding:0 3px;color:inherit;height:23px}
+#files .codeChip .snippetName{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0;text-align:left}
+#files .codeChip .asText{font-size:11px;color:var(--muted);flex:none}
+#files .codeChip button:hover{color:var(--blue);background:var(--wash)}
+#files .codeChip button:focus-visible{outline:1px solid var(--blue)}
