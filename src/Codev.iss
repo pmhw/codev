@@ -1,4 +1,4 @@
-#define Version "0.5.2"
+#define Version "0.5.3"
 [Setup]
 AppId={{AD8B503A-F8A0-4920-B939-93C8954C13F2}
 AppName=Codev
