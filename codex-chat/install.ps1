@@ -9,6 +9,19 @@ $profileBackup=Join-Path $PSScriptRoot 'profile-backup'
 $exitCode=0
 $installed=@()
 $moved=@()
+function Move-Payload($source,$folder){
+ $dest=Join-Path $folder (Split-Path $source -Leaf)
+ for($attempt=0;;$attempt++){
+  try{
+   if([IO.Directory]::Exists($source)){[IO.Directory]::Move($source,$dest)}
+   else{[IO.File]::Move($source,$dest)}
+   return
+  }catch{
+   if($attempt -ge 20 -or (Test-Path -LiteralPath $dest) -or !(Test-Path -LiteralPath $source)){throw}
+   Start-Sleep -Milliseconds 500
+  }
+ }
+}
 function Get-EditorProcesses {Get-Process VSCodium -ErrorAction SilentlyContinue | Where-Object Path -eq $editor}
 function Start-RestoredEditor {Start-Process -FilePath $launcher -ArgumentList '--restore' -WindowStyle Hidden -WorkingDirectory $Root}
 try{
@@ -39,8 +52,8 @@ try{
   $src=Join-Path $stage $item
   if(!(Test-Path -LiteralPath $src)){continue}
   $target=Join-Path $Root $item
-  if(Test-Path -LiteralPath $target){Move-Item -LiteralPath $target -Destination $old;$moved+=$item}
-  Move-Item -LiteralPath $src -Destination $Root
+  if(Test-Path -LiteralPath $target){Move-Payload $target $old;$moved+=$item}
+  Move-Payload $src $Root
   $installed+=$item
  }
  $setup=Start-Process $launcher -WorkingDirectory $Root -ArgumentList '--setup' -WindowStyle Hidden -PassThru -Wait
@@ -48,15 +61,15 @@ try{
  Start-RestoredEditor
  for($i=0;$i -lt 40 -and !(Get-EditorProcesses);$i++){Start-Sleep -Milliseconds 500}
  if(!(Get-EditorProcesses)){throw 'Startup failed'}
- 'OK' | Set-Content (Join-Path $ProfileDir 'update.log')
+ 'OK' | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $ProfileDir 'update.log')
 }catch{
  $exitCode=1
- ($_.Exception.Message+' at line '+$_.InvocationInfo.ScriptLineNumber) | Set-Content (Join-Path $ProfileDir 'update.log')
+ ($_.Exception.Message+' at line '+$_.InvocationInfo.ScriptLineNumber) | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $ProfileDir 'update.log')
  if((Test-Path $old) -and !(Get-EditorProcesses)){
   Get-Process Codev -ErrorAction SilentlyContinue | Where-Object Path -eq $launcher | Stop-Process -Force
   Start-Sleep -Milliseconds 500
-  foreach($item in $installed){Move-Item -LiteralPath (Join-Path $Root $item) -Destination $stage}
-  foreach($item in $moved){Move-Item -LiteralPath (Join-Path $old $item) -Destination $Root}
+  foreach($item in $installed){Move-Payload (Join-Path $Root $item) $stage}
+  foreach($item in $moved){Move-Payload (Join-Path $old $item) $Root}
   foreach($file in $metadata){
    $from=Join-Path $profileBackup (Split-Path $file -Leaf)
    if(Test-Path -LiteralPath $from){Copy-Item -LiteralPath $from -Destination (Join-Path $ProfileDir $file) -Force}

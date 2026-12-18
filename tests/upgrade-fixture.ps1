@@ -40,7 +40,11 @@ $proc=Start-Process -FilePath powershell.exe -ArgumentList "-NoProfile -NonInter
 for($i=0;$i -lt 100 -and !(Test-Path "$base\ready") -and !$proc.HasExited;$i++){Start-Sleep -Milliseconds 100}
 if(!(Test-Path "$base\ready")){throw 'No handoff'}
 if((Get-Content "$root\settings.json") -ne 'app'){throw 'Started before handoff'}
-Set-Content "$base\proceed" 'ok'
+if($mode -eq 'ok'){$held=[IO.File]::OpenRead("$root\settings.json")}
+try{
+ Set-Content "$base\proceed" 'ok'
+ if($held){Start-Sleep -Milliseconds 3000}
+}finally{if($held){$held.Dispose()}}
 if(!$proc.WaitForExit(30000)){throw 'Installer timed out'}
 $code=$proc.ExitCode
 Get-Process VSCodium -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\engine\VSCodium.exe" | Wait-Process -Timeout 10

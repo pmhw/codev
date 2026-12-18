@@ -123,6 +123,33 @@ function acquire(lock){
   release(){if(lockInfo(lock)?.token===token)fs.rmSync(lock,{force:true})}
  }
 }
+// Only the restarted host can confirm that both the app and its extension were upgraded.
+function reconcile(profile,app,running=loaded){
+ const file=p.join(profile,'update-pending.json')
+ if(!fs.existsSync(file))return
+ const lock=lockInfo(p.join(profile,'update.lock'))
+ if(lock&&!lock.stale)return
+ const {target,started,root}=JSON.parse(fs.readFileSync(file,'utf8'))
+ if(!/^\d+\.\d+\.\d+$/.test(target)||!Number.isFinite(started))return
+ const current=installedVersion(app,profile)
+ const ok=!newerThan(target,current)&&!newerThan(target,running)
+ let reason=''
+ if(!ok){
+  const log=p.join(profile,'update.log')
+  if(root!==app)reason='Different Codev installation: '+app
+  else if(!newerThan(target,current))reason='Restart required'
+  else if(process.platform==='win32'&&fs.existsSync(log)&&fs.statSync(log).mtimeMs>=started){
+   const line=fs.readFileSync(log,'utf8').trim().split('\n')[0]
+   if(line!=='OK')reason=line.slice(0,400)
+  }
+ }
+ const result={target,current,running,ok,reason}
+ const claim=file+'.'+process.pid
+ try{fs.renameSync(file,claim)}catch(e){if(e.code==='ENOENT')return;throw e}
+ fs.writeFileSync(p.join(profile,'update-result.json'),JSON.stringify(result))
+ fs.rmSync(claim,{force:true})
+ return result
+}
 function updater(ctx,blocked,save){
  const v=require('vscode'),zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
  const win=process.platform==='win32',profile=p.dirname(p.dirname(ctx.extensionPath))
@@ -139,7 +166,22 @@ function updater(ctx,blocked,save){
  const emit=()=>changed.fire(version())
  const marker=p.join(profile,'window-'+process.pid+'.json'),lock=p.join(profile,'update.lock')
  const busy=()=>blocked()||v.workspace.textDocuments.some(d=>d.isDirty)||v.workspace.notebookDocuments.some(d=>d.isDirty)
- function heartbeat(){try{fs.writeFileSync(marker,JSON.stringify({busy:busy(),time:Date.now()}))}catch{}}
+ function reportOutcome(){
+  const result=reconcile(profile,app)
+  if(!result)return
+  const {target,ok,reason,current}=result
+  status.failed=!ok;emit()
+  if(ok){v.window.showInformationMessage(t('Codev 已更新至 ','Codev updated to ')+current);return}
+  const logs=t('查看日志','View log'),download=t('下载安装包','Download installer')
+  const why=reason==='Editor shutdown canceled'||reason.startsWith('Editor shutdown canceled at')?t('窗口未完全退出，请保存后关闭所有窗口再试。','Close all windows and retry.'):
+   reason==='Restart required'?t('请完全退出并重新打开 Codev。','Restart Codev.'):reason||t('安装程序中断，请重试。','Installation interrupted. Retry.')
+  Promise.resolve(v.window.showWarningMessage(t('Codev 更新未完成，运行版本 ','Codev update incomplete. Running ')+loaded+' → '+target+' · '+why,logs,download)).then(action=>{
+   if(action===download)return v.env.openExternal(v.Uri.parse('https://github.com/'+repo+'/releases/tag/v'+target))
+   if(action===logs)return v.window.showTextDocument(v.Uri.file(p.join(profile,fs.existsSync(p.join(profile,'update.log'))?'update.log':'update-result.json')))
+  }).catch(console.warn)
+ }
+ function heartbeat(){try{reportOutcome()}catch(e){console.warn('Codev update result',e.message)}
+  try{fs.writeFileSync(marker,JSON.stringify({busy:busy(),time:Date.now()}))}catch{}}
  function unsafe(){
   if(busy())return true
   return fs.readdirSync(profile).filter(f=>/^window-\d+\.json$/.test(f)).some(f=>{
@@ -166,6 +208,10 @@ function updater(ctx,blocked,save){
    const {file,newer,latest}=parse(release,process.platform,process.arch,current)
    Object.assign(status,{latest,newer});emit()
    if(!newer){if(manual)v.window.showInformationMessage(version().title);return}
+   if(!manual&&fs.existsSync(p.join(profile,'update-result.json'))){
+    const previous=JSON.parse(fs.readFileSync(p.join(profile,'update-result.json'),'utf8'))
+    if(previous.target===latest&&!previous.ok){status.failed=true;return}
+   }
    if(!manual&&!v.workspace.getConfiguration('codev').get('autoUpdate',true))return
    if(!manual&&!v.window.state.focused){last=0;return}
    if(unsafe()){
@@ -196,8 +242,8 @@ function updater(ctx,blocked,save){
     if(!syncVersion())return
     if(unsafe())throw Error(t('请先保存文件、处理草稿并等待任务结束，再点击更新。','Save all files, resolve drafts and finish tasks before updating.'))
     await save()
-    status.detail=null;status.percent=100;status.phase="restart";emit()
-    progress.report({increment:6,message:t('即将重启并恢复窗口','Restarting and restoring windows')})
+    status.detail=null;status.percent=95;status.phase="restart";emit()
+    progress.report({increment:95-prev,message:t('校验完成，正在准备重启安装','Verified. Preparing to restart and install')})
     await new Promise(r=>setTimeout(r,1800))
     if(controller.signal.aborted||unsafe())throw Error(t('已暂缓更新','Update deferred'))
     if(!syncVersion())return
@@ -207,6 +253,12 @@ function updater(ctx,blocked,save){
     const args=win?['-NoProfile','-NonInteractive','-File',p.join(temp,script)]:[p.join(temp,script)]
     const proc=cp.spawn(bin,[...args,app,profile,...(win?['-Handshake']:[])],{detached:true,cwd:temp,windowsHide:true,stdio:'ignore'})
     await new Promise((ok,fail)=>{proc.once('spawn',ok);proc.once('error',fail)})
+    function handoff(){
+     owns.update('restart',97,proc.pid)
+     const receipt=p.join(profile,'update-pending.json')
+     fs.writeFileSync(receipt,JSON.stringify({root:app,target:latest,started:Date.now()}))
+     status.percent=97;emit()
+    }
     if(win){
      const deadline=Date.now()+15000
      try{
@@ -215,14 +267,14 @@ function updater(ctx,blocked,save){
        await new Promise(r=>setTimeout(r,100))
       }
       if(controller.signal.aborted||unsafe()||!syncVersion())throw Error(t('已暂缓更新','Update deferred'))
-      owns.update('restart',100,proc.pid)
+      handoff()
       fs.writeFileSync(p.join(temp,'proceed'),'ok',{flag:'wx'})
      }catch(error){
       if(proc.exitCode===null){const stopped=new Promise(resolve=>proc.once('exit',resolve));proc.kill();await stopped}
       throw error
      }
     }
-    if(!win)owns.update('restart',100,proc.pid)
+    if(!win)handoff()
     proc.unref();handed=true
     await v.commands.executeCommand('workbench.action.quit')
    })
@@ -244,4 +296,4 @@ function updater(ctx,blocked,save){
  ctx.subscriptions.push(changed,v.commands.registerCommand('codev.version',()=>version()),v.commands.registerCommand('codev.update',()=>check(true)),v.window.onDidChangeWindowState(s=>{if(s.focused&&Date.now()-last>1800000)check(false)}),{dispose(){clearTimeout(initial);clearInterval(timer);clearInterval(pulse);fs.rmSync(marker,{force:true})}})
  return {version,changed}
 }
-module.exports={updater,parse,download,installedVersion,acquire,lockInfo,prepare}
+module.exports={reconcile,updater,parse,download,installedVersion,acquire,lockInfo,prepare}

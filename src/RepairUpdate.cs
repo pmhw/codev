@@ -17,8 +17,8 @@ class RepairUpdate {
   if(editorRunning())
    throw new Exception("请先保存工作并退出所有 Codev 和 VSCodium 窗口，再重试。");
   string index=File.ReadAllText(file);
-  var match=Regex.Match(index,@"""relativeLocation""\s*:\s*""(codev\.codex-chat-0\.5\.[2345])""");
-  if(!match.Success)throw new Exception("仅支持 Codev 0.5.2 至 0.5.5。请使用完整安装包。");
+  var match=Regex.Match(index,@"""relativeLocation""\s*:\s*""(codev\.codex-chat-0\.5\.[2-9])""");
+  if(!match.Success)throw new Exception("仅支持 Codev 0.5.2 至 0.5.9。请使用完整安装包。");
   string dir=Path.Combine(ext,match.Groups[1].Value);
   string gate=Path.Combine(profile,"update.lock");
   string backup=Path.Combine(profile,"repair-"+Guid.NewGuid().ToString("N"));

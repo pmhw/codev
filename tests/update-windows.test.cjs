@@ -81,3 +81,30 @@ test('Update lock tracks progress, survives handoff and recovers abandoned owner
   assert.equal(fs.existsSync(lock),false)
  }
 })
+
+test('Restart checks actual versions, waits for the installer and notifies only one window',t=>{
+ const {reconcile,acquire}=require('../codex-chat/update')
+ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'codev-outcome-'))
+ t.after(()=>fs.rmSync(profile,{recursive:true,force:true}))
+ const app=path.join(profile,'app'),target='0.5.9'
+ const payload=process.platform==='darwin'?path.join(app,'Contents/Resources'):app
+ fs.mkdirSync(path.join(payload,'codex-chat'),{recursive:true})
+ const install=version=>fs.writeFileSync(path.join(payload,'codex-chat/package.json'),JSON.stringify({name:'codex-chat',publisher:'codev',version}))
+ const begin=()=>fs.writeFileSync(path.join(profile,'update-pending.json'),JSON.stringify({target,root:app,started:Date.now()-1000}))
+ install('0.5.8')
+ begin()
+ const lock=acquire(path.join(profile,'update.lock'))
+ assert.equal(reconcile(profile,app,'0.5.8'),undefined)
+ fs.writeFileSync(path.join(profile,'update.log'),'\ufeffSetup failed at line 42')
+ lock.release()
+ const failed=reconcile(profile,app,'0.5.8')
+ assert.equal(failed.ok,false)
+ if(process.platform==='win32')assert.match(failed.reason,/Setup failed/)
+ assert.equal(reconcile(profile,app,'0.5.8'),undefined)
+ install(target)
+ begin()
+ assert.equal(reconcile(profile,app,'0.5.8').reason,'Restart required')
+ begin()
+ assert.equal(reconcile(profile,app,target).ok,true)
+ assert.equal(reconcile(profile,app,target),undefined)
+})
