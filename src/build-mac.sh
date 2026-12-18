@@ -37,8 +37,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Codev.icns</string>
 <key>CFBundleIdentifier</key><string>io.github.pmhw.codev</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>0.5.8</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.5.9</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
@@ -53,8 +53,8 @@ node src/brand.cjs "$editor/Resources/app"
 codesign --force --sign - "$res/VSCodium.app"
 if [[ "$arch" == "$(uname -m)" ]]; then
  ELECTRON_RUN_AS_NODE=1 "$exe" "$res/bootstrap.cjs" "$tmp/test"
- test -f "$tmp/test/.codev-0.5.8"
+ test -f "$tmp/test/.codev-0.5.9"
 fi
 codesign --force --sign - "$tmp/Codev.app"
 codesign --verify "$tmp/Codev.app"
-ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.8-macOS-$arch.zip"
+ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.9-macOS-$arch.zip"

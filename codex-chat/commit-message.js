@@ -8,16 +8,19 @@ module.exports=function register(v,ctx){
  const title=t('生成提交说明','Generate commit message')
  const pending=new Set()
  const api=require('./provider-chat'),library=require('./team-library')(ctx)
- const pref='codev.commitModel.v1'
+ const {preferences,resolve}=require('./commit-preferences')
+ const pref=preferences(v.workspace,ctx)
+ pref.read() // Migrate the active workspace before its editor cache is rebuilt.
+ const resolveModel=(choice,list)=>resolve(choice,list,ctx.globalState.get('codev.connections.v1',[]))
  const options=()=>{
   const records=ctx.globalState.get('codev.connections.v1',[])
   return api.entries(records).map(item=>({...item,base:records.find(r=>r.id===item.provider).base}))
  }
  ctx.subscriptions.push(v.commands.registerCommand('codev.chooseCommitModel',async()=>{
-  const current=ctx.workspaceState.get(pref)
+  const choice=pref.read(),list=options(),current=resolveModel(choice,list)
   const items=[{label:'Codex',description:t('默认模型','Default model')},
-   ...options().map(opt=>({label:opt.label,description:opt.base,opt}))]
-  for(const item of items)if(item.opt?.id===current?.id&&item.opt?.base===current?.base)item.label='$(check) '+item.label
+   ...list.map(opt=>({label:opt.label,description:opt.base,opt}))]
+  for(const item of items)if(choice?item.opt&&item.opt===current:!item.opt)item.label='$(check) '+item.label
   items.push({label:t('$(gear) 管理自定义接口','$(gear) Manage API providers'),manage:true})
   const pick=await v.window.showQuickPick(items,{
    title:t('提交说明模型 · 当前工作区','Commit message model · This workspace'),
@@ -25,7 +28,7 @@ module.exports=function register(v,ctx){
    matchOnDescription:true})
   if(!pick)return
   if(pick.manage)return v.commands.executeCommand('codev.openApiWindow')
-  await ctx.workspaceState.update(pref,pick.opt?{id:pick.opt.id,base:pick.opt.base}:undefined)
+  await pref.save(pick.opt)
  }))
  ctx.subscriptions.push(v.commands.registerCommand('codev.generateCommitMessage',async(resource,_groups,token)=>{
   if(!v.workspace.isTrusted)return
@@ -45,7 +48,7 @@ module.exports=function register(v,ctx){
    if(pending.has(key))return
    pending.add(key)
    const controller=new AbortController()
-   const choice=ctx.workspaceState.get(pref)
+   const choice=pref.read()
    let cancel
    try{
     if(token?.isCancellationRequested)return
@@ -71,7 +74,7 @@ module.exports=function register(v,ctx){
     ]
     let message=''
     if(choice){
-     const opt=options().find(o=>o.id===choice.id&&o.base===choice.base)
+     const opt=resolveModel(choice,options())
      if(!opt)throw Error(t('模型已停用或接口已变更，请右键重新选择','Provider changed or disabled. Right-click to select again.'))
      const agent={source:'api',provider:opt.provider,base:opt.base,model:opt.label}
      const secret=await library.key(agent)

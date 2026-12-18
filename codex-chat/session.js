@@ -1,15 +1,24 @@
 const fs=require('fs'),path=require('path'),os=require('os')
 const home=process.env.CODEX_HOME||path.join(os.homedir(),'.codex')
+function selectedRoute(rows){
+ const ids=new Set()
+ for(const row of rows){
+  let value
+  try{value=JSON.parse(row.value)}catch{continue}
+  const route=typeof value==='string'?value:value?.route
+  const id=typeof route==='string'&&route.match(/^\/local\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:[/?#]|$)/i)?.[1]
+  if(id)ids.add(id.toLowerCase())
+ }
+ // Multiple desktop scopes may mirror the same chat. Never guess between distinct chats.
+ if(ids.size===1)return ids.values().next().value
+}
 function active(){
  let db
  try{
   const {DatabaseSync}=require('node:sqlite')
   db=new DatabaseSync(path.join(home,'.codex-global-state.sqlite'),{readOnly:true})
   const r=db.prepare("SELECT value FROM settings WHERE key='desktop-last-route-v1'").all()
-  if(r.length!==1)return
-  const value=JSON.parse(r[0].value)
-  const route=typeof value==='string'?value:value?.route
-  if(typeof route==='string')return route.match(/^\/local\/([a-f0-9-]{36})(?:[/?#]|$)/i)?.[1]
+  return selectedRoute(r)
  }catch{}finally{db?.close()}
 }
 function lastEvent(t){
@@ -119,4 +128,4 @@ function transcript(thread,gallery,details){
  }
  return rows
 }
-module.exports={active,running,turnState,transcript,asItem}
+module.exports={selectedRoute,active,running,turnState,transcript,asItem}

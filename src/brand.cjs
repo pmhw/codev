@@ -1,6 +1,34 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const root=process.argv[2],out=path.join(root,'out'),prod=path.join(root,'product.json')
 const product=JSON.parse(fs.readFileSync(prod))
+// Extend the Windows system menu without replacing the OS window controls.
+const mainFile=path.join(out,'mainImpl.js')
+if(process.platform==='win32'&&fs.existsSync(mainFile)){
+ const source=fs.readFileSync(mainFile,'utf8')
+ const anchor='(F||oe)&&r&&this._register(P.fromNodeEventEmitter(e,"system-context-menu"'
+ if(!source.includes('function installCodevWindowMenu(')){
+  if(!source.includes(anchor))throw Error('Missing system menu hook')
+  fs.writeFileSync(mainFile,source.replace(anchor,()=>'(F&&r&&('+installCodevWindowMenu.toString()+')(e)),'+anchor))
+ }
+}
+function installCodevWindowMenu(win){
+ const install=async()=>{
+  try{
+   const {execFile}=await import('node:child_process')
+   const {resolve}=await import('node:path')
+   if(win.isDestroyed())return
+   const handle=win.getNativeWindowHandle().readBigInt64LE().toString()
+   execFile(resolve(process.execPath,'../../Codev.exe'),['--window-menu',handle],{windowsHide:true},err=>{
+    if(err)console.warn('Codev window menu:',err.message)
+   })
+  }catch(err){console.warn('Codev window menu:',err.message)}
+ }
+ win.hookWindowMessage(0x112,param=>{
+  if((param.readUInt32LE()&0xfff0)===0x1D70&&!win.isDestroyed())
+   win.webContents.send('vscode:runAction',{id:'codev.restoreWindow',from:'menu'})
+ })
+ install()
+}
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
 function transform(name,fn){
  const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
@@ -14,7 +42,8 @@ function barSource(s){
  const registry=s.match(/\b(\w+)\.registerCommand\("workbench\.action\./)?.[1]
  if(!registry)throw Error('Command registry unavailable')
  const parser=require('../codex-chat/ssh').parseTarget.toString().replace('net.isIPv6(address)',"(()=>{try{return new URL('http://'+host).hostname.startsWith('[')}catch{return false}})()")
- return addCodevBar.toString().replace('CODEV_SSH_PARSER',()=>parser).replaceAll('CODEV_REGISTRY',registry)
+ const menus=s.match(/for\(let \w+ of\[(\w+)\.TitleBarContext,\w+\.TitleBarTitleContext\]\)(\w+)\.appendMenuItem/)
+ return addCodevBar.toString().replaceAll('CODEV_MENU_IDS',menus?.[1]||'null').replaceAll('CODEV_MENU_REG',menus?.[2]||'null').replace('CODEV_SSH_PARSER',()=>parser).replaceAll('CODEV_REGISTRY',registry)
 }
 function addCodevBar(bar,commands){
  const doc=bar.leftContent.ownerDocument
@@ -56,6 +85,11 @@ function installDividerWheel(doc){
  const zh=(doc.documentElement.lang||navigator.language).startsWith('zh')
  const update=zh?'检查 Codev 更新':'Check for Codev updates'
  const t=(cn,en)=>zh?cn:en
+ if(CODEV_MENU_REG&&CODEV_MENU_IDS){
+  for(const menu of [CODEV_MENU_IDS.TitleBarContext,CODEV_MENU_IDS.TitleBarTitleContext]){
+   bar._register(CODEV_MENU_REG.appendMenuItem(menu,{command:{id:'codev.restoreWindow',title:t('还原历史窗口…','Restore Previous Window…')},group:'1_codev',order:1}))
+  }
+ }
  const apiButton=doc.createElement('button')
  apiButton.className='codev-api-launch'
  apiButton.title=t('配置第三方模型 API','Configure third-party API')

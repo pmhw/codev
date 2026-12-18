@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const profile=process.argv[2]
 if(!profile||!path.isAbsolute(profile))throw Error('Missing profile')
 const ext=path.join(profile,'extensions'),data=path.join(profile,'data'),user=path.join(data,'User')
-const mark=path.join(profile,'.codev-0.5.8')
+const mark=path.join(profile,'.codev-0.5.9')
 if(fs.existsSync(mark)&&fs.existsSync(path.join(ext,'extensions.json'))){
  const current=read(path.join(__dirname,'codex-chat','package.json')).version
  const item=read(path.join(ext,'extensions.json'),[]).find(x=>x.identifier?.id==='codev.codex-chat')
@@ -41,4 +41,4 @@ for(const sub of ['assistant','codex-chat','languages']){
  packs[loc.languageId]={hash:crypto.createHash('md5').update(id+version).digest('hex'),extensions:[{extensionIdentifier:{id},version}],label:loc.localizedLanguageName,translations}
  }
 }
-save(file,index);save(langs,packs);fs.writeFileSync(mark,'0.5.8')
+save(file,index);save(langs,packs);fs.writeFileSync(mark,'0.5.9')

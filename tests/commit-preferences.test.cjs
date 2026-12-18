@@ -1,0 +1,21 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {preferences,resolve}=require('../codex-chat/commit-preferences')
+test('commit preferences migrate, survive empty editor state and remain scoped',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'codev-pref-'))
+ t.after(()=>fs.rmSync(dir,{force:true,recursive:true}))
+ const make=(name,value)=>preferences({workspaceFolders:[{uri:{scheme:'file',fsPath:name}}]},{workspaceState:{get:()=>value,update:async()=>{}}},dir)
+ const old={id:'api:old:model',base:'https://example.org/v1'}
+ make('project-a',old).read()
+ assert(!fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8').includes(old.base))
+ const loaded=make('project-a').read()
+ assert.equal(loaded.id,old.id)
+ assert.equal(make('project-b').read(),undefined)
+ const item={id:'api:new:model',base:old.base,label:'model'}
+ assert.equal(resolve(loaded,[item],[]),item)
+ assert.equal(resolve(loaded,[item],[{id:'old'}]),undefined)
+ assert.equal(resolve(loaded,[item,{...item,id:'api:other:model'}],[]),undefined)
+ assert.equal(resolve(loaded,[{...item,base:'https://other.org'}],[]),undefined)
+ await make('project-a').save()
+ assert.equal(make('project-a',old).read(),undefined)
+})

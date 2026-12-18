@@ -34,6 +34,32 @@ function info(dir,at){
  return {dir,name:path.basename(dir)||dir,stack:stack.join(' · '),branch,at}
 }
 module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,changed}){
+ async function restoreWindow(){
+  let workspaces=[]
+  try{workspaces=(await cmd('_workbench.getRecentlyOpened')).workspaces||[]}catch{}
+  const candidates=workspaces.map(w=>w.folderUri||w.workspace?.configPath).filter(Boolean)
+  for(const {dir} of ctx.globalState.get('recent.v1',[]))if(dir)candidates.push(v.Uri.file(dir))
+  const seen=new Set(),items=[]
+  for(const uri of [v.workspace.workspaceFile,...(v.workspace.workspaceFile?[]:v.workspace.workspaceFolders||[]).map(f=>f.uri),...candidates]){
+   if(uri?.scheme!=='file')continue
+   const file=v.Uri.from(uri),dir=file.fsPath
+   try{
+    const stat=await fs.promises.stat(dir,{bigint:true})
+    if(!stat.isDirectory()&&!dir.toLowerCase().endsWith('.code-workspace'))continue
+    const id=stat.ino?stat.dev+':'+stat.ino:dir
+    if(seen.has(id))continue
+    seen.add(id)
+    if(!candidates.includes(uri))continue
+    items.push({label:path.basename(dir)||dir,description:dir,uri:file,iconPath:new v.ThemeIcon(stat.isDirectory()?'folder':'root-folder')})
+   }catch{}
+   if(items.length>=40)break
+  }
+  const title=t('还原历史窗口','Restore Previous Window')
+  if(!items.length)return require('./dialogs')(v).info(title,t('暂无其他可恢复的本地工作区。','No other local workspaces to restore.'))
+  const pick=await v.window.showQuickPick(items,{title,matchOnDescription:true,placeHolder:t('按项目名或路径搜索，在新窗口中打开','Search names or paths to open in a new window')})
+  if(pick)await cmd('vscode.openFolder',pick.uri,{forceNewWindow:true})
+ }
+ ctx.subscriptions.push(v.commands.registerCommand('codev.restoreWindow',restoreWindow))
  let panel,dirty=false
  const remember=()=>{
   const dir=folder()

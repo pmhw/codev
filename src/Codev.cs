@@ -9,7 +9,7 @@ using System.Globalization;
 using System.Text;
 using System.Collections.Generic;
 
-[assembly: System.Reflection.AssemblyVersion("0.5.8.0")]
+[assembly: System.Reflection.AssemblyVersion("0.5.9.0")]
 [assembly: System.Reflection.AssemblyProduct("Codev")]
 class Codev : Form {
  [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -104,6 +104,24 @@ class Codev : Form {
    f.ShowDialog();return path;
   }
  }
+ [DllImport("user32.dll")] static extern IntPtr GetSystemMenu(IntPtr h,bool reset);
+ [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu,uint id,uint flags);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool InsertMenu(IntPtr menu,uint before,uint flags,UIntPtr id,string caption);
+ static int RegisterWindowMenu(string arg){
+  long handle;
+  if(!long.TryParse(arg,out handle))return 1;
+  IntPtr h=new IntPtr(handle);
+  int pid;GetWindowThreadProcessId(h,out pid);
+  using(var p=Process.GetProcessById(pid)){
+   if(!String.Equals(p.MainModule.FileName,engine,StringComparison.OrdinalIgnoreCase))return 1;
+  }
+  IntPtr menu=GetSystemMenu(h,false);
+  const uint history=0x1D70;
+  if(menu==IntPtr.Zero)return 1;
+  if(GetMenuState(menu,history,0)!=uint.MaxValue)return 0;
+  string caption=Lang()=="zh-cn"?"还原历史窗口(&H)…":Lang()=="zh-tw"?"還原歷史視窗(&H)…":"Restore &History Window…";
+  return InsertMenu(menu,0xF060,0,new UIntPtr(history),caption)?0:1;
+ }
  delegate bool EnumCallback(IntPtr h,IntPtr data);
  [DllImport("user32.dll")] static extern bool EnumWindows(EnumCallback callback,IntPtr data);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -184,8 +202,11 @@ class Codev : Form {
    if(mode>0){
     var rows=ReadThreads();
     if(mode==1)foreach(var r in rows)if(r[0]=="1"&&Directory.Exists(r[1])){path=r[1];thread=r.Length>3?r[3]:null;}
-    if(path==null)path=Choose(rows);
-    if(path==null||!Directory.Exists(path))return;
+    if(mode==2)path=Choose(rows);
+    else if(path==null){
+     Log("No unique local Codex binding; opening a blank window.");
+    }
+    if(mode==2&&(path==null||!Directory.Exists(path)))return;
    }
    string args="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"))+(path==null?" --new-window":"");
    Guid tid;
@@ -226,24 +247,25 @@ class Codev : Form {
  protected override void WndProc(ref Message m){if(m.Msg==0x312){int id=m.WParam.ToInt32();Open(id==1?(CodexFocused()?1:0):id-1);}else base.WndProc(ref m);}
  protected override void Dispose(bool disposing){if(disposing&&tray!=null){for(int i=1;i<4;i++)UnregisterHotKey(Handle,i);tray.Dispose();tray=null;}base.Dispose(disposing);}
  [STAThread] static int Main(string[] args){
+  if(args.Length==2&&args[0]=="--window-menu"){try{return RegisterWindowMenu(args[1]);}catch{return 1;}}
   setupOnly=args.Length>0&&args[0]=="--setup";
   try{return Run(args);}catch(Exception ex){Failure(ex);return 1;}
  }
  static int Run(string[] args){
   Application.EnableVisualStyles();
   Directory.CreateDirectory(profile);
-  Log("Codev 0.5.8, "+Environment.OSVersion+", root="+root);
+  Log("Codev 0.5.9, "+Environment.OSVersion+", root="+root);
   foreach(string item in new[]{"engine/VSCodium.exe","engine/resources/app/product.json","bootstrap.cjs","settings.json","assistant/package.json","languages/package.json","codex-chat/package.json"}){
    if(!File.Exists(Path.Combine(root,item)))throw new FileNotFoundException("Missing: "+item);
   }
   LoadLabels();
-  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.8"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.9"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
    using(var proc=Process.Start(init)){
     var errors=proc.StandardError.ReadToEndAsync();
     if(!proc.WaitForExit(120000)){proc.Kill();throw new TimeoutException("Codev setup timed out.");}
-    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.8"))){
+    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.9"))){
      if(errors.Wait(2000))Log(errors.Result);
      throw new Exception("Codev setup failed: "+proc.ExitCode);
     }
