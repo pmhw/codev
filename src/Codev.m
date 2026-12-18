@@ -9,7 +9,7 @@ static void launch(void){
  NSString *path=[NSBundle bundleWithPath:bundle].executablePath;
  if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return;}
  NSString *assets=[NSBundle mainBundle].resourcePath;
- if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.7"]]){
+ if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.8"]]){
   NSTask *initTask=[NSTask new];
   initTask.executableURL=[NSURL fileURLWithPath:path];
   NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
@@ -30,9 +30,10 @@ static void launch(void){
 static OSStatus pressed(EventHandlerCallRef ref,EventRef event,void *data){
  launch();return noErr;
 }
-@interface Launcher:NSObject
+@interface Launcher:NSObject<NSApplicationDelegate>
 @end
 @implementation Launcher
+-(BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible{restore=YES;launch();return NO;}
 -(void)openWindow:(id)sender{launch();}
 -(void)change:(NSMenuItem *)sender{
  if(hotKey){UnregisterEventHotKey(hotKey);hotKey=NULL;}
@@ -51,6 +52,7 @@ int main(void){
  [NSApplication sharedApplication];
  [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
  Launcher * __attribute__((objc_precise_lifetime)) controller=[Launcher new];
+ NSApp.delegate=controller;
  item=[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
  item.button.title=@"Codev";
  NSMenu *menu=[NSMenu new];
@@ -66,7 +68,7 @@ int main(void){
  InstallApplicationEventHandler(pressed,1,&type,NULL,NULL);
  [NSUserDefaults.standardUserDefaults registerDefaults:@{@"shortcut":@1}];
  [controller change:[menu itemAtIndex:1+[NSUserDefaults.standardUserDefaults integerForKey:@"shortcut"]]];
- restore=[NSProcessInfo.processInfo.arguments containsObject:@"--restore"];launch();[NSApp run];
+ restore=![NSProcessInfo.processInfo.arguments containsObject:@"--new-window"];launch();[NSApp run];
  }
  return 0;
 }

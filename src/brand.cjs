@@ -4,7 +4,7 @@ const product=JSON.parse(fs.readFileSync(prod))
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
 function transform(name,fn){
  const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
- if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)&&src.includes(commitCss)))return
+ if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)&&src.includes(commitCss)&&src.includes(toastCss)))return
  const patched=fn(src)
  if(patched===src)throw Error('Unsupported editor: '+name)
  fs.writeFileSync(file,patched)
@@ -13,7 +13,8 @@ function transform(name,fn){
 function barSource(s){
  const registry=s.match(/\b(\w+)\.registerCommand\("workbench\.action\./)?.[1]
  if(!registry)throw Error('Command registry unavailable')
- return addCodevBar.toString().replaceAll('CODEV_REGISTRY',registry)
+ const parser=require('../codex-chat/ssh').parseTarget.toString().replace('net.isIPv6(address)',"(()=>{try{return new URL('http://'+host).hostname.startsWith('[')}catch{return false}})()")
+ return addCodevBar.toString().replace('CODEV_SSH_PARSER',()=>parser).replaceAll('CODEV_REGISTRY',registry)
 }
 function addCodevBar(bar,commands){
  const doc=bar.leftContent.ownerDocument
@@ -284,6 +285,82 @@ function installDividerWheel(doc){
 
  const approvals=[]
  let shown=null,closing=false
+ function sshDialog(job,box,close){
+  const parse=CODEV_SSH_PARSER
+  box.classList.add('cv-ssh')
+  close.setAttribute('aria-label',t('关闭','Close'))
+  const body=make(box,'div','cv-dialog-body')
+  function field(parent,label,placeholder,tag='input'){
+   const wrap=make(parent,'label','',label)
+   const el=make(wrap,tag,'')
+   el.placeholder=placeholder;el.spellcheck=false;el.autocomplete='off'
+   return el
+  }
+  const saved=field(body,t('本机连接','Local connections'),'','select')
+  make(saved,'option','',t('＋ 新建连接','＋ New connection')).value=''
+  const names=new Map(job.data.sshNames||[])
+  for(const label of job.data.ssh){
+   const name=names.get(label)
+   make(saved,'option','',name?name+'  ·  '+label:label).value=label
+  }
+  const host=field(body,t('主机或 SSH 别名','Host or SSH alias'),t('地址、别名或粘贴 ssh 命令','Address, alias or paste an ssh command'))
+  const pair=make(body,'div','cv-ssh-pair')
+  const user=field(pair,t('用户名','Username'),t('使用 SSH 默认值','SSH default'))
+  const port=field(pair,t('端口','Port'),t('默认 22','Default 22'))
+  port.inputMode='numeric'
+  const note=field(body,t('备注名称（可选）','Connection name (optional)'),t('例如：生产服务器、测试环境','e.g. Production server'))
+  note.maxLength=48
+  const info=make(body,'div','cv-api-info')
+  info.setAttribute('aria-live','polite')
+  const footer=make(box,'div','cv-api-actions')
+  const remove=make(footer,'button','cv-ssh-delete')
+  const cancel=make(footer,'button','',t('取消','Cancel'))
+  const save=make(footer,'button','',t('仅保存','Save only'))
+  const connect=make(footer,'button','cv-api-save')
+  let confirming=false,target
+  function update(){
+   confirming=false;remove.hidden=!saved.value
+   remove.textContent=t('删除','Delete')
+   const h=host.value.trim(),u=user.value.trim(),p=port.value.trim()
+   const address=h.includes(':')&&!h.startsWith('[')?'['+h+']':h
+   target=/^[\w.-]*$/.test(u)&&/^\d*$/.test(p)&&!/@|\s/.test(h)&&parse((u?u+'@':'')+address+(p?':'+p:''))
+   const invalid=!!h&&!target
+   info.textContent=invalid?t('请检查主机、用户名及端口（1–65535）。','Check host, username and port (1–65535).'):t('地址和备注仅保存在本机。密钥由系统 SSH 管理，密码在终端中输入。','Addresses and names are saved locally. System SSH handles keys and prompts for passwords in the terminal.')
+   info.classList.toggle('error',invalid)
+   const same=target&&target.label===saved.value&&note.value.trim()===(names.get(saved.value)||'')
+   connect.textContent=same?t('连接','Connect'):t('保存并连接','Save and connect')
+   connect.disabled=!target;save.disabled=!target||same
+  }
+  function fill(item){
+   const args=item?.args||[]
+   user.value=args.includes('-l')?args[args.indexOf('-l')+1]:''
+   port.value=args.includes('-p')?args[1]:''
+   host.value=args.at(-1)||''
+   update()
+  }
+  saved.onchange=()=>{note.value=names.get(saved.value)||'';fill(parse(saved.value))}
+  host.onpaste=e=>{
+   const item=parse(e.clipboardData.getData('text/plain').trim())
+   if(item&&item.args.length>2){e.preventDefault();fill(item)}
+  }
+  note.oninput=host.oninput=user.oninput=port.oninput=update
+  const finish=action=>settle(job,{value:JSON.stringify({action,editing:saved.value,label:target?.label,note:note.value.trim()})})
+  remove.onclick=()=>{
+   if(confirming)return finish('delete')
+   confirming=true;remove.textContent=t('确认删除','Confirm delete')
+  }
+  save.onclick=()=>finish('save')
+  connect.onclick=()=>finish('connect')
+  close.onclick=cancel.onclick=box.onclose=()=>settle(job,false)
+  box.oncancel=e=>{e.preventDefault();settle(job,false)}
+  box.onkeydown=e=>{
+   e.stopPropagation()
+   if(e.isComposing)return
+   if(e.key==='Escape'){e.preventDefault();settle(job,false)}
+   if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();connect.click()}
+  }
+  update();box.showModal();(saved.options.length>1?saved:host).focus()
+ }
  function showCodevDialog(job,box,title,closeButton){
   const data=job.data
   const body=make(box,'div','cv-dialog-body')
@@ -332,11 +409,12 @@ function installDividerWheel(doc){
   try{
    const box=job.box=make(bar.rootContainer.closest('.monaco-workbench')||doc.body,'dialog','codev-provider cv-approval')
    const title=make(box,'div','cv-api-head')
-   if(!data.generic||!data.info&&!data.input)make(title,'span','cv-warn','!')
+   if(!data.generic||!data.info&&!data.input&&!data.ssh)make(title,'span','cv-warn','!')
    const heading=make(title,'strong','',data.generic?data.title:data.read?t('允许读取并发送？','Allow reading and sharing?'):data.file?t('批准文件修改？','Allow file changes?'):t('允许运行此命令？','Allow this command?'))
    box.setAttribute('aria-label',heading.textContent)
    const closeButton=make(title,'button','cv-api-close','×')
    closeButton.setAttribute('aria-label',t('拒绝并关闭','Decline and close'))
+   if(data.generic&&Array.isArray(data.ssh))return sshDialog(job,box,closeButton)
    if(data.generic)return showCodevDialog(job,box,title,closeButton)
    make(box,'div','cv-origin',(data.service||'Codex')+'  ·  '+data.name)
    const section=(label,value,tag='div')=>{
@@ -444,6 +522,7 @@ function installDividerWheel(doc){
  const box=make(card,'div','cv-status')
  const label=make(box,'span','',t('正在检查…','Checking…'))
  const number=make(box,'b','')
+ const check=make(card,'button','cv-check',update)
  const meter=make(card,'progress','cv-meter')
  meter.max=100;meter.hidden=true;meter.setAttribute('aria-label',t('更新进度','Update progress'))
  let timer,hide,visible=false,busy=false,manual=false,ignored=false,loading=false,disposed=false
@@ -466,12 +545,14 @@ function installDividerWheel(doc){
   const valid=/^\d+\.\d+\.\d+$/.test(info.latest)
   local.textContent='v'+info.current
   latest.textContent=valid?'v'+info.latest:checking?t('检查中…','Checking…'):t('暂不可用','Unavailable')
-  logo.setAttribute('aria-label',info.title+' · '+update)
+  logo.setAttribute('aria-label',t('打开 Codev 首页','Open Codev Home')+' · '+info.title)
   logo.classList.toggle('available',!!info.newer)
   const state=busy?info.phase==='restart'?t('即将重启并恢复窗口','Restarting and restoring windows'):info.phase==='extract'?t('正在校验并解压','Verifying and extracting'):t('正在下载更新','Downloading update')
-   :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成，点击图标重试','Click the icon to retry'):info.newer?t('发现新版，点击图标更新','Click the icon to update'):!valid?t('点击图标重试','Click the icon to retry'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
+   :checking?t('正在检查更新…','Checking for updates…'):info.failed?t('更新未完成','Check failed'):info.newer?t('发现新版','Update available'):!valid?t('检查失败','Check failed'):info.latest===info.current?t('已是最新版本','Up to date'):t('本机版本高于发布版','Ahead of the latest release')
   label.textContent=busy&&info.detail?info.detail:info.restartRequired&&!busy&&!checking&&!info.newer&&!info.failed
    ?t('当前窗口 v','Window v')+info.running+t('，完全退出后重启生效',' · Quit and restart to apply'):state
+  check.disabled=busy||checking
+  check.textContent=info.newer?t('立即更新','Update now'):update
   badge.textContent=busy?t('更新中','Updating'):'GitHub'
   meter.hidden=!(busy||checking);number.textContent=busy?pct+'%':''
   card.classList.toggle('cv-loading',checking&&!busy)
@@ -484,13 +565,17 @@ function installDividerWheel(doc){
   try{paint(await run('codev.version'))}catch{label.textContent=t('正在连接更新服务…','Connecting to updater…')}
   finally{loading=false;if(!disposed)timer=setTimeout(sync,busy||manual||visible?300:1800)}
  }
- logo.removeAttribute('title');logo.tabIndex=0;logo.setAttribute('role','button');logo.setAttribute('aria-label',update)
+ logo.removeAttribute('title');logo.tabIndex=0;logo.setAttribute('role','button');logo.setAttribute('aria-label',t('打开 Codev 首页','Open Codev Home'))
  logo.addEventListener('mouseenter',enter);logo.addEventListener('mouseleave',leave)
  logo.addEventListener('focus',()=>{if(logo.matches(':focus-visible'))enter()})
  logo.addEventListener('blur',leave)
  card.addEventListener('mouseenter',enter);card.addEventListener('mouseleave',leave)
  dismiss.onclick=close
- logo.addEventListener('click',async e=>{
+ logo.addEventListener('click',e=>{
+  e.stopImmediatePropagation();e.preventDefault();close()
+  if(e.detail<2)void run('codev.start')
+ },true)
+ check.addEventListener('click',async e=>{
   e.stopPropagation();e.preventDefault();enter()
   if(manual||busy)return
   manual=true
@@ -591,6 +676,9 @@ dialog.codev-provider{box-sizing:border-box;position:fixed;inset:0;margin:auto;w
 .codev-version-card .cv-head{margin-bottom:13px;font-size:16px;letter-spacing:-.3px}
 .codev-version-card .cv-badge{margin-right:auto;background:#303346;color:#bfc5fa;font:11px/19px "Segoe UI",sans-serif;letter-spacing:0;padding:1px 8px;border-radius:9px}
 .codev-version-card .cv-close{background:transparent;border:none;color:#acb1bf;font:18px/22px sans-serif;width:22px;padding:0;border-radius:6px;cursor:pointer}
+.codev-version-card .cv-check{display:block;width:100%;margin-top:10px;border:0;border-radius:6px;background:#36394d;color:#e4e6ff;padding:6px;cursor:pointer}
+.codev-version-card .cv-check:hover{background:#454961}
+.codev-version-card .cv-check:disabled{opacity:.5;cursor:default}
 .codev-version-card .cv-close:hover{background:#343846;color:white}
 .codev-version-card .cv-row{margin-top:7px;color:#b2b6c5}
 .codev-version-card b{font:600 13px/20px Consolas,monospace;color:#eef0fc}
@@ -616,15 +704,45 @@ const commitCss=`
 @media(prefers-reduced-motion:reduce){.monaco-workbench .scm-editor-toolbar .action-label.codicon-stop-circle::after{animation:none}}
 .monaco-workbench.monaco-reduce-motion .scm-editor-toolbar .action-label.codicon-stop-circle::after{animation:none}
 `
-transform(css,s=>s.includes('codev-title-update')?s+(s.includes(cardCss)?'':cardCss)+commitCss:s+cardCss+commitCss+`
+const toastCss=`
+dialog.codev-provider.cv-approval.cv-ssh{width:min(510px,94vw)}
+.cv-ssh .cv-ssh-pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(90px,1fr);gap:12px}
+.cv-ssh .cv-api-actions{flex-wrap:wrap}
+.cv-ssh .cv-api-actions button:disabled{opacity:.45;cursor:default}
+.cv-ssh .cv-api-actions .cv-ssh-delete{margin-right:auto;background:transparent;color:var(--vscode-errorForeground)}
+.cv-ssh .cv-dialog-body label{min-width:0}
+@media(prefers-reduced-motion:no-preference){.cv-ssh[open]{animation:cvSshIn .16s ease-out}@keyframes cvSshIn{from{opacity:0;transform:translateY(5px) scale(.99)}}}
+/* Codev workbench notifications */
+.monaco-workbench>.notifications-toasts{
+ left:50%!important;right:auto!important;top:min(48px,10vh)!important;bottom:auto!important;
+ transform:translateX(-50%);align-items:center;pointer-events:none
+}
+.monaco-workbench>.notifications-toasts .notification-toast-container>.notification-toast{
+ pointer-events:auto;transform-origin:top center;border-radius:10px;
+ transition:transform 260ms cubic-bezier(.2,.78,.22,1),opacity 180ms ease-out,box-shadow 150ms ease
+}
+.monaco-workbench>.notifications-toasts .notification-toast-container>.notification-toast:not(.notification-fade-in):not(.notification-fade-in-done){
+ transform:translateY(-12px) scale(.985);pointer-events:none
+}
+.monaco-workbench>.notifications-toasts .notification-toast-container>.notification-toast.notification-fade-in-done{
+ transition:box-shadow 150ms ease
+}
+.monaco-workbench>.notifications-toasts .notification-toast:is(:hover,:focus-within){
+ box-shadow:0 5px 18px #0003,0 0 0 1px var(--vscode-focusBorder)
+}
+.monaco-workbench>.notifications-toasts .notification-toast-container .notification-toast :is(.notifications-list-container,.monaco-scrollable-element,.monaco-list-row){border-radius:10px}
+.monaco-workbench.monaco-reduce-motion>.notifications-toasts .notification-toast{transition:none!important}
+@media(prefers-reduced-motion:reduce){.monaco-workbench>.notifications-toasts .notification-toast{transition:none!important}}
+`
+transform(css,s=>s+(s.includes(cardCss)?'':cardCss)+(s.includes(commitCss)?'':commitCss)+toastCss+(s.includes('codev-title-update')?'':`
 .monaco-workbench .part.titlebar .codev-title-update{background:transparent url("../../media/code-icon.svg") center/28px 28px no-repeat!important;border:0!important;position:relative;z-index:5;cursor:pointer!important;width:40px!important;height:100%;padding:0;flex:none;order:-1;-webkit-app-region:no-drag!important}
 .monaco-workbench .part.titlebar .codev-title-update.codev-left{background-size:24px 24px!important}
 .monaco-workbench .part.titlebar .codev-title-update:hover{background-color:#878bd023!important}
 .codev-title-update.available:after{content:"";width:7px;height:7px;position:absolute;right:3px;top:4px;border-radius:100%;background:#b9bbff;box-shadow:0 0 0 2px #17181c}
-`)
+`))
 product.extensionEnabledApiProposals??={}
 const codevProposals=product.extensionEnabledApiProposals['codev.codex-chat']||[]
-product.extensionEnabledApiProposals['codev.codex-chat']=[...new Set([...codevProposals,'contribSourceControlInputBoxMenu'])]
+product.extensionEnabledApiProposals['codev.codex-chat']=[...new Set([...codevProposals,'contribSourceControlInputBoxMenu','workspaceTrust'])]
 fs.writeFileSync(prod,JSON.stringify(product,null,2))
 const img=fs.readFileSync(path.resolve(__dirname,'../codex-chat/brand.png')).toString('base64')
 const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><image width="128" height="128" href="data:image/png;base64,'+img+'"/></svg>'

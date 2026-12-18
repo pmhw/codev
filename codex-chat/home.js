@@ -3,6 +3,23 @@ const zh=v.env.language.startsWith('zh'),t=(a,b)=>zh?a:b
 const cmd=(...args)=>v.commands.executeCommand(...args)
 const folderOf=x=>x?.scheme==='file'?x.fsPath:null
 const valid=p=>{try{return p&&path.isAbsolute(p)&&fs.statSync(p).isDirectory()}catch{return false}}
+function recent(rows,selected){
+ const all=new Map()
+ for(const {dir,at} of rows){
+  if(!dir||!path.isAbsolute(dir))continue
+  try{
+   const stat=fs.statSync(dir,{bigint:true})
+   if(!stat.isDirectory())continue
+   const key=stat.ino?stat.dev+':'+stat.ino:fs.realpathSync.native(dir)
+   const old=all.get(key)
+   all.set(key,{dir:dir===selected||!old?dir:old.dir,at:Math.max(old?.at||0,at||0)})
+  }catch{}
+ }
+ const sorted=[...all.values()].sort((a,b)=>b.at-a.at)
+ const active=sorted.findIndex(x=>x.dir===selected)
+ if(active>=30)sorted.unshift(...sorted.splice(active,1))
+ return sorted.slice(0,30)
+}
 function info(dir,at){
  const has=f=>fs.existsSync(path.join(dir,f))
  const kinds=[['tsconfig.json','TypeScript'],['package.json','Node.js'],['pyproject.toml','Python'],['requirements.txt','Python'],['go.mod','Go'],['Cargo.toml','Rust'],['pom.xml','Java'],['CMakeLists.txt','C++'],['src/Codev.cs','C#'],['src/Codev.m','Objective-C'],['pubspec.yaml','Flutter']]
@@ -20,7 +37,11 @@ module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,ch
  let panel,dirty=false
  const remember=()=>{
   const dir=folder()
-  if(dir)return ctx.globalState.update('recent.v1',[{dir,at:Date.now()},...ctx.globalState.get('recent.v1',[]).filter(x=>x.dir!==dir)].slice(0,30))
+  if(dir){
+   const key=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p)
+   const others=ctx.globalState.get('recent.v1',[]).filter(x=>x.dir&&key(x.dir)!==key(dir))
+   return ctx.globalState.update('recent.v1',[{dir,at:Date.now()},...others].slice(0,30))
+  }
  }
  remember()
  function start(p,state){
@@ -33,14 +54,8 @@ module.exports=function(ctx,{get,loadProjects,history,folder,dispatch,version,ch
   const sub=changed.event(x=>post('version',x))
   p.onDidDispose(()=>{sub.dispose();if(panel===p){panel=null;dirty=false}})
   function list(){
-   const all=new Map()
-   for(const row of [...ctx.globalState.get('recent.v1',[]),...tasks.map(x=>({dir:x.cwd,at:x.at}))]){
-    if(!valid(row.dir))continue
-    all.set(row.dir,Math.max(all.get(row.dir)||0,row.at||0))
-   }
-   if(valid(selected)&&!all.has(selected))all.set(selected,0)
-   projects=[...all].sort((a,b)=>b[1]-a[1]).slice(0,30).map(x=>info(...x))
-   if(!projects.some(x=>x.dir===selected)&&valid(selected))projects.unshift(info(selected,0))
+   const rows=[...ctx.globalState.get('recent.v1',[]),...tasks.map(x=>({dir:x.cwd,at:x.at})),{dir:selected}]
+   projects=recent(rows,selected).map(x=>info(x.dir,x.at))
    post('list',{projects,selected,tasks:tasks.slice(0,12)})
   }
   async function load(){

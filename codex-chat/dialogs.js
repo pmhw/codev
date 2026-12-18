@@ -12,6 +12,7 @@ module.exports=function dialogs(v){
   }finally{signal?.removeEventListener('abort',cancel)}
  }
  return {
+  ssh:(title,ssh,signal,sshNames)=>open({title,ssh,sshNames},signal),
   confirm:async(title,{detail,summary,rows,signal}={},action)=>
    await open({title,detail,summary,rows,action},signal)==='confirm'?action:undefined,
   info:(title,detail)=>open({title,detail,info:true}),

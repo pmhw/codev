@@ -10,7 +10,7 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fL --retry 3 --connect-timeout 20 "https://registry.npmjs.org/@openai/codex/-/codex-0.178.0-darwin-$arch.tgz" -o "$tmp/cli.tgz"
-actual=$(openssl dgst -sha512 -binary "$tmp/cli.tgz" | openssl base64 -A)
+actual=$(openssl dgst -sha512 -binary "$tmp/cli.tgz" | /usr/bin/base64 | tr -d '\n')
 [[ "$actual" == "$hash" ]] || { echo 'Codex SHA512 mismatch'; exit 1; }
 tar -xzf "$tmp/cli.tgz" -C "$tmp"
 mkdir -p "$dest"

@@ -1,6 +1,6 @@
 const v=require('vscode'),fs=require('fs'),path=require('path'),crypto=require('crypto')
 const cmdLog=require('./commands')
-const Server=require('./server'),{active,running,transcript,asItem}=require('./session')
+const Server=require('./server'),{active,running,turnState,transcript,asItem}=require('./session')
 const zh=v.env.language.startsWith('zh'),tr=(a,b)=>zh?a:b
 const norm=s=>path.normalize((s||'').replace(/^\\\\\?\\/,'')).toLowerCase()
 const contains=(base,p)=>p&&base&&(norm(base)===norm(p)||norm(p).startsWith(norm(base)+path.sep))
@@ -12,6 +12,7 @@ function folder(){
 }
 function activate(ctx){
  const dialog=require('./dialogs')(v)
+ require('./ssh').register(v,ctx,dialog,tr)
  const projectsUI=require('./project-actions').actions(v,ctx,dialog,tr)
  require('./commit-message')(v,ctx)
  let teamBusy=()=>false
@@ -419,7 +420,7 @@ function activate(ctx){
    a.unread=false
    const slot=floats.get(a.key)
    if(slot&&slot.panel.title!==a.name)slot.panel.title=a.name
-   tell('session',{follow:a.queue?.snapshot(),review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
+   tell('session',{recent:a===home?recentChats():undefined,follow:a.queue?.snapshot(),review:a.reviews?.values().next().value?.card,key:a.key,provider:a.provider,workflow:a.workflow,workflowInfo:workflowInfo(a),id:a.id,name:a.name,cwd:a.cwd,model:a.model,choice:a.id?ctx.workspaceState.get('codev.choice.'+a.id):null,rows:a.rows.concat(a.pendingCommands),external:a.external,following:a===home,attached:describe(a),working:!!a.turn,submitting:a.busy&&!a.turn,error:a.error,focus})
   }
   strip()
  }
@@ -454,9 +455,36 @@ function activate(ctx){
   const projectId=preferred?.id||matches[0]?.id||(norm(root)===norm(source.cwd)?source.projectId:null)
   return {cwd:root,projectId}
  }
- async function history(){
-  const list=await get('thread/list',{limit:100,currentAccountOnly:true,useStateDbOnly:true})
-  return list.data.map(t=>({id:t.id,at:t.updatedAt*1000,name:t.name||t.preview?.slice(0,52)||'Codex',...binding(t)}))
+ let recentThreads=[]
+ async function history({restoreId,workspace=false}={}){
+  const data=[],seen=new Set()
+  let cursor=null
+  do{
+   const list=await get('thread/list',{limit:100,currentAccountOnly:true,useStateDbOnly:true,cursor})
+   for(const t of list.data)if(!seen.has(t.id)){
+    seen.add(t.id)
+    data.push({id:t.id,at:t.updatedAt*1000,name:t.name||t.preview?.slice(0,52)||'Codex',...binding(t)})
+   }
+   const found=restoreId?data.some(row=>row.id===restoreId&&local(row)):data.some(row=>local(row)&&!find(row.id))
+   if(!workspace||found||!list.nextCursor||cursor===list.nextCursor||!list.data.length)break
+   cursor=list.nextCursor
+  }while(data.length<1000)
+  return data.sort((a,b)=>b.at-a.at)
+ }
+ function recentChats(){
+  const entries=[],seen=new Set()
+  for(const row of recentThreads){
+   if(folder()&&!local(row))continue
+   const a=find(row.id)
+   if(a===home)continue
+   entries.push({id:row.id,key:a?.key,name:a?.name||row.name,at:row.at,cwd:row.cwd})
+   seen.add(row.id)
+  }
+  for(const a of tabs.values()){
+   if(a===home||seen.has(a.id)||!a.rows.length||folder()&&!local(a))continue
+   entries.unshift({key:a.key,name:a.name,cwd:a.cwd,source:a.workflow?'Team':a.provider?'API':'Codex'})
+  }
+  return entries.slice(0,20)
  }
  // Join only tracked forks in the UI. Never write synthetic turns to Codex.
  async function relatedTurns(a,t,details){
@@ -493,7 +521,7 @@ function activate(ctx){
    data.pendingCommands=external?cmdLog.pending(t.path):[]
    if(!external)for(const row of data.rows)if(row.tool==='commandExecution'&&row.state==='inProgress')row.state='interrupted'
    const hash=JSON.stringify(data)
-   if(force||hash!==a.last){
+   if(force||hash!==a.last||a.external!==external){
     const changed=data.name!==a.name||data.cwd!==a.cwd
     data.rows=flowChat.merge(data.rows,a.rows)
     Object.assign(a,data,{last:hash});gallery.prune(tabs);show(a);if(changed)save()
@@ -540,7 +568,9 @@ function activate(ctx){
     if(tabs.has(saved.current))current=saved.current
    }
    await loadProjects()
-   const list=(await history()).filter(local),route=auto()?active():null
+   const route=auto()?active():null
+   recentThreads=await history({restoreId:saved?.homeId,workspace:!!folder()&&!home.id})
+   const list=recentThreads.filter(local)
    lastRoute=route;const hit=list.find(x=>x.id===saved?.homeId&&!find(x.id))||list.find(x=>x.id===route&&!find(x.id))||list.find(x=>!find(x.id))
    if(hit&&!home.id)Object.assign(home,hit)
    if(!home.id)Object.assign(home,newBinding(home))
@@ -675,7 +705,10 @@ function activate(ctx){
    let cwd=a.cwd||folder()
    if(!cwd){const picked=await v.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false});cwd=picked?.[0]?.fsPath}
    if(!cwd||!fs.statSync(cwd).isDirectory())throw Error(tr('请先打开本地项目文件夹。','Open a local folder first.'))
-   if(a.id&&running((await get('thread/read',{threadId:a.id,includeTurns:true})).thread))throw Error(tr('桌面端正在回复，请稍后再发送。','Desktop is working. Please wait.'))
+   const before=a.id?(await get('thread/read',{threadId:a.id,includeTurns:true})).thread:null
+   const state=before?turnState(before):'idle'
+   if(state==='running')throw Error(tr('Codex 仍在执行，草稿已保留。','Codex is still running. Draft kept.'))
+   a.external=false;a.pendingCommands=[]
    if(norm(folder())!==norm(cwd)){
     const yes=tr('在此目录继续','Continue here')
     if(await dialog.confirm(tr('对话目录与当前项目不同','Chat folder differs from the editor'),{detail:cwd},yes)!==yes)return finish(a)
@@ -737,16 +770,17 @@ function activate(ctx){
    let branch=false,init
    async function fork(){
     if(a.writer!==writer||disposed)throw occupied()
-    if(policy==='wait')throw occupied()
-    if(policy==='ask'){
+    if(policy==='wait'&&state!=='interrupted')throw occupied()
+    if(policy==='ask'||policy==='wait'){
      const choice=tr('在分支中发送','Send in a branch')
-     const answer=await dialog.confirm(tr('原对话的写入权仍由另一个进程持有','Another process holds the writer'),{
-      detail:tr('在独立分支中保留历史并继续？取消将保留草稿。','Continue in a separate branch with history? Cancel to keep the draft.')
+     const answer=await dialog.confirm(state==='interrupted'?tr('任务已停止，Codex 仍持有原对话的写入权','Task stopped. Codex still holds the writer.'):tr('原对话的写入权仍由另一个进程持有','Another process holds the writer'),{
+      detail:tr('可保留历史并在分支中继续。若要使用原对话，请取消并在 Codex 切换到其他对话后重试。草稿会保留。','Continue with history in a branch, or cancel and switch chats in Codex before retrying. Your draft will be kept.')
      },choice)
      if(answer!==choice)throw occupied()
     }
     const {thread:source}=await get('thread/read',{threadId:a.id,includeTurns:true})
     if(source.id!==a.id||norm(binding(source).cwd)!==norm(cwd))throw Error(tr('对话目录已变化，草稿已保留。','Chat location changed. Draft kept.'))
+    if(before?.turns?.at(-1)?.id!==source.turns?.at(-1)?.id)throw Error(tr('对话已更新，请检查后重发。','Chat changed. Review before sending.'))
     if(running(source))throw Error(tr('原对话正在回复，草稿已保留。','Original chat is working. Draft kept.'))
     if(a.writer!==writer||disposed)throw occupied()
     const result=await writer.request('thread/fork',{...params,threadId:a.id,deferGoalContinuation:true})
@@ -759,17 +793,19 @@ function activate(ctx){
    }
    if(fresh)init=await writer.request('thread/start',params)
    else{
-    for(let attempt=0;attempt<2;attempt++){
+    const attempts=state==='interrupted'?4:2
+    for(let attempt=0;attempt<attempts;attempt++){
      try{init=await writer.request('thread/resume',{...params,threadId:a.id});break}
      catch(e){
       if(!conflict(e))throw e
-      if(attempt){init=policy==='wait'?await waitForWriter(a,writer,params,{...params,threadId:a.id}):await fork();break}
+      if(attempt===attempts-1){init=policy==='wait'&&state!=='interrupted'?await waitForWriter(a,writer,params,{...params,threadId:a.id}):await fork();break}
       await new Promise(resolve=>setTimeout(resolve,650))
       if(a.writer!==writer)return
      }
     }
    }
    if(a.writer!==writer)return
+   if(!fresh&&!branch&&state==='interrupted'&&init.thread.turns?.length&&init.thread.turns.at(-1).id!==before.turns.at(-1).id)throw Error(tr('对话已更新，请检查后重发。','Chat changed. Review before sending.'))
    if(!fresh&&!branch&&running({...init.thread,turns:init.thread.turns||[]}))throw Error(tr('原对话正在回复，请稍后重试。','Chat is working. Please wait.'))
    if(!fresh&&init.thread.id!==targetId)throw Error('Codex thread mismatch')
    if(fresh&&find(init.thread.id))throw Error('Duplicate thread')
@@ -915,6 +951,9 @@ function activate(ctx){
    }
    if(a.busy)return
    const prev=[...tabs.values()].slice(0,[...tabs.keys()].indexOf(a.key)).reverse().find(b=>!floats.has(b.key)&&!b.folded)
+   if(a.id&&!a.provider&&a.rows.length&&!recentThreads.some(row=>row.id===a.id)){
+    recentThreads.unshift({id:a.id,name:a.name,cwd:a.cwd,projectId:a.projectId})
+   }
    a.feed?.terminal.dispose();tabs.delete(a.key);for(const review of a.reviews?.values()||[])review.finish(false);if(a.provider)releasePictures(a.rows);gallery.prune(tabs);tell('removed',{key:a.key})
    if(current===a.key){select(prev||home);await refresh(selected(),true)}else{strip();save()}
    return
@@ -941,6 +980,11 @@ function activate(ctx){
    lastRoute=m.id
    await openExisting(row)
    if(selected().id===m.id)acknowledge(m.token)
+   return
+  }
+  if(m.kind==='recentChat'&&current===home.key&&!slot){
+   const row=recentThreads.find(x=>x.id===m.id)
+   if(row&&(!folder()||local(row)))return openExisting(row)
    return
   }
   if(m.kind==='sync')return sync(true)
@@ -1013,6 +1057,19 @@ function activate(ctx){
    return a.queue.submit(m)
   }
   if(m.kind==='send'){
+   if(!a.workflow&&!v.workspace.isTrusted){
+    if(a.trustPending)return
+    const cwd=a.cwd,attachments=a.attached.slice(),provider=a.provider
+    a.trustPending=true
+    try{
+     const granted=await require('./workspace-trust')(v,tr)
+     if(!granted){tell('retry',{key:a.key});return}
+     if(disposed||tabs.get(a.key)!==a||!displayed(a.key)||m.id!==a.id||a.cwd!==cwd||a.busy||
+        a.provider!==provider||a.workflow||attachments.length!==a.attached.length||attachments.some((x,i)=>x!==a.attached[i])){
+      tell('retry',{key:a.key});return
+     }
+    }finally{a.trustPending=false}
+   }
    if(m.approvedPlan){
     const proposal=a.rows.at(-1)
     if(a.busy||m.id!==a.id||proposal?.itemId!==m.approvedPlan||proposal.partial||!proposal.text||
@@ -1254,11 +1311,11 @@ function activate(ctx){
   }
   if(!view?.visible||!ready)return
   const live=selected()
-  if(!live.busy&&live.sessionFile){
+  if(!live.busy&&live.external&&live.sessionFile){
    const pending=cmdLog.pending(live.sessionFile)
    if(JSON.stringify(pending)!==JSON.stringify(live.pendingCommands)){
     live.pendingCommands=pending
-    if(pending.length){live.external=true;show(live)}
+    if(pending.length)show(live)
     else lastPoll=0
    }
   }

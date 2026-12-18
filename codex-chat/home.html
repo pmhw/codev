@@ -32,6 +32,7 @@ function render(id,rows,task){
  for(const x of rows.slice(0,5)){
   const b=el('button','',task?'entry task':'entry'),badge=el('div','','badge'),copy=el('div','','copy')
   badge.append(icon(task?'task':'folder'));copy.append(el('b',x.name),el('span',task?x.cwd:[x.stack,x.branch&&'⑂ '+x.branch].filter(Boolean).join('   ·   ')||x.dir))
+  if(!task&&rows.some(y=>y!==x&&y.name===x.name))copy.lastChild.textContent=x.dir
   b.append(badge,copy,el('time',ago(x.at)));b.title=(task?x.name+'\n'+x.cwd:x.dir);b.onclick=()=>task?post('resume',{id:x.id}):post('open',{dir:x.dir});box.append(b)
  }
 }

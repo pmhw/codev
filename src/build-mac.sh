@@ -12,7 +12,7 @@ app="$tmp/Codev.app/Contents"
 res="$app/Resources"
 mkdir -p "$app/MacOS" "$res/languages"
 bash src/mac-runtime.sh "$arch" "$res/CodevCLI"
-if [[ "$arch" == "$(uname -m)" ]]; then "$res/CodevCLI/bin/codex" --version; fi
+if [[ "$arch" == "$(uname -m)" || "$arch:$(uname -m)" == x64:x86_64 ]]; then "$res/CodevCLI/bin/codex" --version; fi
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -fobjc-arc -framework Cocoa -framework Carbon src/Codev.m -o "$app/MacOS/Codev"
 npm ci --prefix codex-chat --ignore-scripts --no-audit --no-fund
 cp -R src/Codev.icns assistant codex-chat settings.json bootstrap.cjs README.md "$res/"
@@ -37,8 +37,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>Codev.icns</string>
 <key>CFBundleIdentifier</key><string>io.github.pmhw.codev</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>12</string>
-<key>CFBundleShortVersionString</key><string>0.5.7</string>
+<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>0.5.8</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
@@ -53,8 +53,8 @@ node src/brand.cjs "$editor/Resources/app"
 codesign --force --sign - "$res/VSCodium.app"
 if [[ "$arch" == "$(uname -m)" ]]; then
  ELECTRON_RUN_AS_NODE=1 "$exe" "$res/bootstrap.cjs" "$tmp/test"
- test -f "$tmp/test/.codev-0.5.7"
+ test -f "$tmp/test/.codev-0.5.8"
 fi
 codesign --force --sign - "$tmp/Codev.app"
 codesign --verify "$tmp/Codev.app"
-ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.7-macOS-$arch.zip"
+ditto -c -k --keepParent "$tmp/Codev.app" "Codev-0.5.8-macOS-$arch.zip"

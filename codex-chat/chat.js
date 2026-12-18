@@ -93,7 +93,7 @@ function tabState(key){
   position:key===tabKey?(stick?null:log.scrollTop):positions[key],sent:submittedDrafts.get(key)}
 }
 function remember(){
- if(tabKey)prefs[tabKey]={intent:intent.value,model:selection,mode:$('mode').value,effort:strength}
+ if(tabKey)prefs[tabKey]={pastes:prefs[tabKey]?.pastes,intent:intent.value,model:selection,mode:$('mode').value,effort:strength}
  api.setState({drafts,prefs})
  if(standalone&&tabKey)post('floatState',tabState(tabKey))
 }
@@ -247,6 +247,60 @@ async function readClipboard(key){
  }catch{if(key===tabKey)localError(t('未能读取剪贴板图片。请尝试拖入图片或使用回形针。','Clipboard unavailable. Drop the image or use Attach.'))}
 }
 // Keep the browser's native paste and undo path until a source match is confirmed.
+// Keep pasted text local to each draft. Expand only at the message boundary.
+const pasteTray=element('div','pasteTray')
+draft.before(pasteTray)
+const pasted=(key=tabKey)=>prefs[key]?.pastes||[]
+const hasText=()=>!!draft.value.trim()||pasted().some(x=>x.trim())
+function outgoing(key=tabKey,value=draft.value){
+ return [value,...pasted(key)].filter(Boolean).join('\n\n')
+}
+function longPaste(text){
+ return text.length>=1000||text.split(/\r\n?|\n/,30).length>=30
+}
+let renderedPastes
+function renderPastes(){
+ const list=prefs[tabKey]?.pastes
+ if(renderedPastes===list)return
+ renderedPastes=list
+ pasteTray.replaceChildren()
+ for(const [i,text] of (list||[]).entries()){
+  const card=element('div','pasteCard'),row=element('div','pasteRow')
+  const open=element('button','pasteOpen'),preview=element('span','pastePreview'),meta=element('small','')
+  const field=element('textarea','pasteEditor')
+  field.hidden=true;field.spellcheck=false
+  field.setAttribute('aria-label',t('编辑粘贴内容','Edit pasted text'))
+  open.setAttribute('aria-expanded','false')
+  open.title=t('查看或编辑 · Esc 收起','View or edit · Esc to collapse')
+  function describe(value){
+   preview.textContent=value.trimStart().split(/\r?\n/,1)[0].slice(0,90)||t('空文本','Empty')
+   const n=value.split(/\r\n?|\n/).length,c=[...value].length
+   meta.textContent=t('粘贴文本 · '+n+' 行 · '+c+' 字','Pasted · '+n+' lines · '+c+' chars')
+  }
+  describe(text)
+  open.append(preview,meta)
+  function toggle(){
+   field.hidden=!field.hidden
+   open.setAttribute('aria-expanded',String(!field.hidden))
+   if(field.hidden)draft.focus()
+   else{field.value=list[i];field.focus();field.setSelectionRange(0,0)}
+   change()
+  }
+  open.onclick=toggle
+  field.onkeydown=e=>{if(!imeKey(e)&&e.key==='Escape'){e.preventDefault();e.stopPropagation();toggle()}}
+  field.oninput=()=>{list[i]=field.value;describe(field.value);change()}
+  const copy=action('copy',()=>{post('copy',{text:list[i]});icon(copy,'tick');setTimeout(()=>icon(copy,'copy'),1000)})
+  const remove=element('button','pasteRemove','×')
+  remove.title=t('移除文本','Remove text');remove.setAttribute('aria-label',remove.title)
+  remove.onclick=()=>{prefs[tabKey].pastes=list.filter((_,j)=>i!==j);change();draft.focus()}
+  row.append(open,copy,remove);card.append(row,field);pasteTray.append(card)
+ }
+ pasteTray.scrollTop=pasteTray.scrollHeight
+}
+function addPaste(text){
+ ;(prefs[tabKey]??={}).pastes=[...pasted(),text]
+ change()
+}
 const codePastes=new Map()
 let plainUntil=0
 function selectedText(){
@@ -309,13 +363,26 @@ document.addEventListener('paste',e=>{
  clearTimeout(pasteTimer)
  if(performance.now()<plainUntil){plainUntil=0;return}
  const pics=imageFiles(e.clipboardData)
- if(!pics.length)detectPaste(e)
+ if(e.target.closest?.('.pasteEditor'))return
+ if(!pics.length){
+  const raw=e.clipboardData?.getData('text/plain')
+  if(e.target===draft&&tabKey&&!composing&&!submitting&&raw?.trim()&&longPaste(raw)){
+   const editor=e.clipboardData.types.includes('vscode-editor-data')||/<pre\b[^>]*>\s*<code\b/i.test(e.clipboardData.getData('text/html'))
+   if(!editor||raw.length>20000||draft.selectionStart!==draft.selectionEnd){
+    e.preventDefault()
+    if(draft.selectionStart!==draft.selectionEnd)draft.setRangeText('',draft.selectionStart,draft.selectionEnd,'end')
+    addPaste(raw);return
+   }
+  }
+  detectPaste(e)
+ }
  if(pics.length){
   e.preventDefault();e.stopPropagation()
   if(!submitting){
    draft.focus()
    const plain=e.clipboardData.getData('text/plain')
-   if(plain){draft.setRangeText(plain,draft.selectionStart,draft.selectionEnd,'end');change()}
+   if(plain&&longPaste(plain))addPaste(plain)
+   else if(plain){draft.setRangeText(plain,draft.selectionStart,draft.selectionEnd,'end');change()}
    pasteImages(pics,tabKey)
   }
  }else if(!e.clipboardData?.types?.length&&document.activeElement===draft&&e.isTrusted)readClipboard(tabKey)
@@ -919,25 +986,30 @@ function chooseFollow(mode){
 }
 function sendFollow(){
  if(!follow?.turn||followSend.disabled||composing)return
- submittedDrafts.set(tabKey,draft.value)
+ submittedDrafts.set(tabKey,outgoing())
  followSend.disabled=true
- post('followUp',{turn:follow.turn,id:session,text:draft.value,mode:followMode})
+ post('followUp',{turn:follow.turn,id:session,text:outgoing(),mode:followMode})
 }
 followSend.onclick=sendFollow
 function update(){
- followSend.disabled=!follow?.turn||follow.pending||submittedDrafts.has(tabKey)||pendingPaste()||(!draft.value.trim()&&!attachments.length)
- $('send').disabled=!working&&((!draft.value.trim()&&(workflow||!attachments.length))||pendingPaste()||submitting||external||session===undefined||service&&!selectedModel())
+ followSend.disabled=!follow?.turn||follow.pending||submittedDrafts.has(tabKey)||pendingPaste()||(!hasText()&&!attachments.length)
+ $('send').disabled=!working&&((!hasText()&&(workflow||!attachments.length))||pendingPaste()||submitting||session===undefined||service&&!selectedModel())
  icon($('send'),working?'stop':'send');title($('send'),working?'stop':'send')
+ if(external&&!working){
+  const hint=t('重新检查 Codex 状态，空闲后发送','Recheck Codex and send if idle')
+  $('send').title=hint;$('send').setAttribute('aria-label',hint)
+ }
  document.querySelector('.tools [data-do=attach]').disabled=!!workflow&&(working||submitting)
  $('pickWorkflow').disabled=working||submitting
- enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!draft.value.trim()
+ enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!hasText()
  $('pickMode').disabled=$('pickModel').disabled=$('mode').disabled=$('model').disabled=working||submitting
  if(working||submitting)closePicker()
  $('send').classList.toggle('working',working)
 }
 function change(){
+ renderPastes()
  draft.style.height='auto';draft.style.height=Math.min(draft.scrollHeight,innerHeight*.31)+'px'
- $('down').style.bottom=(document.querySelector('footer').offsetHeight+8)+'px';if(tabKey)drafts[tabKey]=draft.value;remember();post('dirty',{value:!!draft.value});update()
+ $('down').style.bottom=(document.querySelector('footer').offsetHeight+8)+'px';if(tabKey)drafts[tabKey]=draft.value;remember();post('dirty',{value:!!draft.value||!!pasted().length});update()
 }
 function modelOptions(){
  const list=[...models]
@@ -1209,7 +1281,36 @@ function renderPermission(request){
  }
  box.append(heading,content,bar)
 }
+const recentPanel=element('details','recentPanel')
+recentPanel.hidden=true
+$('title').before(recentPanel)
+let recentSignature
+function drawRecent(m){
+ const items=m.recent||[]
+ recentPanel.hidden=m.key!=='home'||!items.length
+ if(recentPanel.hidden){recentSignature=undefined;return}
+ const signature=JSON.stringify([!!m.rows.length,items])
+ if(recentSignature===signature)return
+ if(!recentSignature||!m.rows.length)recentPanel.open=!m.rows.length
+ recentSignature=signature
+ const summary=element('summary','',t('历史对话','Recent chats'))
+ summary.append(element('small','',String(items.length)))
+ const list=element('div','recentList')
+ for(const item of items){
+  const button=element('button','recentChat')
+  const date=item.at?new Date(item.at).toLocaleDateString(zh?'zh-CN':'en',{month:'short',day:'numeric'}):''
+  button.append(glyph('bubble'),element('span','',item.name),element('small','',item.source||date))
+  button.title=[item.name,item.cwd].filter(Boolean).join('\n')
+  button.onclick=()=>item.key?post('select',{key:item.key}):post('recentChat',{id:item.id})
+  list.append(button)
+ }
+ const more=element('button','recentAll',t('查看全部 Codex 对话','All Codex chats'))
+ more.dataset.do='history'
+ list.append(more)
+ recentPanel.replaceChildren(summary,list)
+}
 function show(m){
+ drawRecent(m)
  renderPermission(m.review)
  const changedTab=tabKey!==m.key
  const switched=changedTab||session!==m.id||workflow!==(m.workflow||'')
@@ -1252,7 +1353,7 @@ function show(m){
  clip.setAttribute('aria-label',clip.title)
  const prev=log.scrollTop;visibleRows=m.rows;notice?.remove();notice=null;if(switched){observer.disconnect();if($('lightbox').open)$('lightbox').close()}
  if(!m.rows.length)log.replaceChildren()
- if(!m.rows.length){
+ if(!m.rows.length&&recentPanel.hidden){
   const block=element('div','empty'),i=element('i','');icon(i,'mark')
   const btn=element('button','',labels.history);btn.dataset.do='history'
   const text=element('span','cwd',m.cwd||t('发送前请选择项目目录','Choose a folder before sending'))
@@ -1266,10 +1367,10 @@ function show(m){
  if(!stick)log.scrollTop=switched?positions[tabKey]:prev
  const liveTools=service&&!workflow&&working&&m.rows.findLast(r=>r.type==='tool'||r.text)?.type==='tool'
  status(liveTools?'':workflow&&working&&m.rows.at(-1)?.state==='complete'?t('正在整理交付结果…','Preparing deliverables…'):workflow&&working&&m.rows.at(-1)?.type==='teamOutput'?'':workflow&&submitting?t('正在准备工作流…','Preparing workflow…'):external?t('Codex 桌面端正在处理…','Codex desktop is working…'):working?t('正在生成…','Working…'):submitting?t('正在连接 Codex…','Connecting to Codex…'):'')
- change();scroll();rememberReadingPoint();if(m.focus&&document.activeElement!==draft)draft.focus({preventScroll:true})
+ change();scroll();rememberReadingPoint();if(m.focus&&!pasteTray.contains(document.activeElement)&&document.activeElement!==draft)draft.focus({preventScroll:true})
 }
 
-const submittedDrafts=new Map()
+const submittedDrafts=new Map(),acceptedCards=new Map()
 function selectPlanMode(value){
  $('mode').value=value
  syncPicker();remember();update()
@@ -1289,7 +1390,7 @@ function planActions(m){
  const implement=element('button','',t('实施计划','Implement plan'))
  implement.onclick=()=>{
   if(working||submitting||composing||pendingPaste())return
-  if(draft.value.trim()||attachments.length){
+  if(hasText()||attachments.length){
    $('alert').textContent=t('请先发送或清空当前草稿和附件。','Send or clear the current draft and attachments first.')
    $('alert').hidden=false;draft.focus();return
   }
@@ -1305,12 +1406,12 @@ function send(approvedPlan){
  if(!workflow&&!submitting&&/^\/plan(?:\s|$)/i.test(draft.value)){
   draft.value=draft.value.replace(/^\/plan\s*/i,'')
   selectPlanMode('plan');change()
-  if(!draft.value.trim()&&!attachments.length){draft.focus();return}
+  if(!hasText()&&!attachments.length){draft.focus();return}
  }
  if($('send').disabled)return
- submittedDrafts.set(tabKey,draft.value)
+ submittedDrafts.set(tabKey,outgoing())
  submitting=true;$('alert').hidden=true;status(workflow?t('正在准备工作流…','Preparing workflow…'):t('正在连接 Codex…','Connecting to Codex…'));update()
- post('send',{id:session,intent:intent.value,text:draft.value,model:$('model').value,effort:strength,planning:!workflow&&$('mode').value==='plan',approvedPlan,readOnly:$('mode').value!=='agent'})
+ post('send',{id:session,intent:intent.value,text:outgoing(),model:$('model').value,effort:strength,planning:!workflow&&$('mode').value==='plan',approvedPlan,readOnly:$('mode').value!=='agent'})
 }
 window.addEventListener('message',({data:m})=>{
  if(m.kind==='floatState'){
@@ -1337,7 +1438,14 @@ window.addEventListener('message',({data:m})=>{
  }
  if(m.kind==='codeMatch'){
   if(m.match&&m.key===tabKey&&pastedRange(codePastes.get(m.token)))post('commitCode',{token:m.token})
-  else finishProbe(m.token)
+  else{
+   const item=codePastes.get(m.token)
+   if(pastedRange(item)&&longPaste(item.text)){
+    draft.setRangeText('',item.prefix.length,item.prefix.length+item.text.length,'preserve')
+    addPaste(item.text)
+   }
+   finishProbe(m.token)
+  }
   return
  }
  if(m.kind==='codeAdded'){
@@ -1357,14 +1465,25 @@ window.addEventListener('message',({data:m})=>{
  if(m.kind==='pasteDone'){finishProbe(m.token);return}
  if(m.kind==='moveDraft'){
   if(m.from===tabKey&&['ask','plan'].includes($('mode').value))prefs[m.to]={mode:$('mode').value}
+  if(prefs[m.from]?.pastes){
+   ;(prefs[m.to]??={}).pastes=prefs[m.from].pastes
+   delete prefs[m.from].pastes
+  }
   drafts[m.to]=m.from===tabKey?draft.value:(drafts[m.from]||'')
-  delete drafts[m.from];if(tabKey===m.from)draft.value=''
+  delete drafts[m.from];if(tabKey===m.from){draft.value='';renderPastes()}
   remember();return
  }
  if(m.kind==='restoreDraft'){
+  const old=acceptedCards.get(m.key)
+  if(old&&[old.value,...old.parts].filter(Boolean).join('\n\n')===m.text){
+   acceptedCards.delete(m.key)
+   const pref=prefs[m.key]??={}
+   pref.pastes=[...old.parts,...pasted(m.key)]
+   m={...m,text:old.value}
+  }
   if(m.key===tabKey){
    // Keep the selection relative to the new draft when a failed request returns.
-   const prefix=m.text+(draft.value?'\n':'')
+   const prefix=m.text+(m.text&&draft.value?'\n':'')
    draft.setRangeText(prefix,0,0,'preserve')
    drafts[m.key]=draft.value
    change()
@@ -1380,14 +1499,17 @@ window.addEventListener('message',({data:m})=>{
   const active=m.key===tabKey
   const text=active?draft.value:drafts[m.key]
   // Only clear the submitted snapshot. A late acknowledgement can arrive mid-IME.
-  if(text===sent&&!(active&&composing)){
+  if(sent!==undefined&&outgoing(m.key,text||'')===sent&&!(active&&composing)){
+   if(pasted(m.key).length)acceptedCards.set(m.key,{value:text,parts:pasted(m.key)})
+   else acceptedCards.delete(m.key)
+   if(prefs[m.key])delete prefs[m.key].pastes
    delete drafts[m.key]
-   if(active){draft.value='';stick=true}
+   if(active){draft.value='';stick=true;change()}
   }else if(text)post('dirty',{key:m.key,value:true})
-  if(active&&follow?.turn)change()
+  if(active&&follow?.turn&&text!==sent&&draft.value)change()
   remember();return
  }
- if(m.kind==='removed'){submittedDrafts.delete(m.key);delete drafts[m.key];delete prefs[m.key];delete positions[m.key];api.setState({drafts,prefs});return}
+ if(m.kind==='removed'){acceptedCards.delete(m.key);submittedDrafts.delete(m.key);delete drafts[m.key];delete prefs[m.key];delete positions[m.key];api.setState({drafts,prefs});return}
  if(m.key&&m.key!==tabKey)return
  if(m.kind==='workflowInfo'){updateFlowTip(m.info);if(m.info)flowButton.querySelector('span').textContent=m.info.name;return}
  if(m.kind==='commandDetail'){commandDetail(m);return}
@@ -1478,7 +1600,7 @@ function paintLevel(){
 function syncPicker(){
  const info=selectedModel(),all=levels()
  $('pickModel').dataset.source=info?.provider?'api':'codex'
- enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!draft.value.trim()
+ enableEdits.hidden=!service||!!workflow||working||submitting||$('mode').value!=='ask'||!hasText()
  if(service&&!workflow)draft.placeholder=info?.desc?t('发送至 ','Send to ')+info.desc+($('mode').value==='agent'?t(' · 可修改项目',' · Project editing'):t(' · 只读对话',' · Chat only')):t('请选择已启用模型','Select an enabled model')
  if(!service&&!workflow)draft.placeholder=t('向 Codex 提问，Ctrl + V 粘贴图片','Ask Codex · Paste images')
  const planning=$('mode').value==='plan'

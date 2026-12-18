@@ -1,7 +1,7 @@
 {
   "name": "codex-chat",
   "publisher": "codev",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "displayName": "Codev · Codex",
   "engines": {
     "vscode": "^1.120.0"
@@ -42,7 +42,9 @@
         }
       ]
     },
+    "terminal": {"profiles":[{"id":"codev.ssh","title":"%ssh%","icon":"remote"}]},
     "commands": [
+      {"command":"codev.sshConnect","title":"%ssh%","category":"Codev","icon":"$(remote)"},
       {
         "command": "codev.revokeApiGrants",
         "title": "Codev · 撤销当前工作区的第三方 Agent 授权 / Reset API agent permissions"
@@ -103,6 +105,7 @@
       }
     ],
     "menus": {
+      "terminal/title/context": [{"command":"codev.sshConnect","group":"1_create@1"}],
       "editor/title": [
         {
           "command": "codev.start",
@@ -189,7 +192,8 @@
     }
   },
   "enabledApiProposals": [
-    "contribSourceControlInputBoxMenu"
+    "contribSourceControlInputBoxMenu",
+    "workspaceTrust"
   ],
   "dependencies": {
     "playwright-core": "1.66.0"

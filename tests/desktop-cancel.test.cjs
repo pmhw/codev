@@ -1,0 +1,28 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {turnState,running}=require('../codex-chat/session')
+test('desktop cancellation releases only the corresponding turn',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'codev-turn-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const file=path.join(dir,'session.jsonl')
+ const event=(type,turn_id)=>fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload:{type,turn_id}})+'\n')
+ const thread={path:file,status:{type:'active'},turns:[{id:'a',status:'inProgress'}]}
+ event('task_started','a')
+ assert.equal(running(thread),true)
+ event('turn_aborted','a')
+ assert.equal(turnState(thread),'interrupted')
+ thread.turns[0].status='interrupted'
+ assert.equal(running(thread),false)
+ event('task_started','b')
+ assert.equal(running(thread),true)
+ thread.turns.push({id:'b',status:'inProgress'})
+ event('turn_aborted','a')
+ assert.equal(running(thread),true)
+ event('turn_aborted','b')
+ fs.appendFileSync(file,'{"type":"event_msg","payload":{"type":"task_started"')
+ assert.equal(turnState(thread),'interrupted')
+})
+test('a stale start cannot keep a stopped turn busy, missing log does not override an active turn',()=>{
+ assert.equal(running({turns:[{status:'inProgress'}]}),true)
+ assert.equal(turnState({turns:[{status:'interrupted'}]}),'interrupted')
+})

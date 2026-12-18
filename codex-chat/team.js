@@ -248,7 +248,7 @@ module.exports=function register(v,ctx){
    const enabled=agents.filter(x=>x.enabled),goal=m.goal?.trim()
    if(!goal||!enabled.length||enabled.some(x=>(x.source!=='codex'&&!x.base)||!x.role||!x.task||!x.model))throw Error(t('请填写目标和所有启用角色的 API、模型、角色与任务。','Enter the goal and complete all enabled agents.'))
    if(enabled.some(x=>x.source==='codex'&&!models.some(y=>y.id===x.model)))throw Error(t('请刷新 Codex 模型并确认已登录','Refresh Codex models and check sign-in'))
-   if(!ws.isTrusted&&enabled.some(x=>x.tools.length))throw Error(t('使用项目工具前请先信任工作区','Workspace trust required for tools'))
+   if(!ws.isTrusted&&enabled.some(x=>x.tools.length)&&!await require('./workspace-trust')(v,t))throw Error(t('使用项目工具前请先信任工作区','Workspace trust required for tools'))
    const history=ctx.workspaceState.get(historyKey,[])
    const memory=m.memory&&history.length?history[0].steps.at(-1)?.text.slice(-5000):undefined
    for(const agent of enabled){if(!models.find(model=>model.id===agent.model)?.levels?.includes(agent.effort)||agent.source!=='codex')agent.effort=''}
@@ -331,6 +331,11 @@ module.exports=function register(v,ctx){
   const workspaceRoot=request.cwd&&ws.getWorkspaceFolder(v.Uri.file(request.cwd))
   const needsProject=template.agents.some(a=>a.enabled&&a.tools?.length)
   if(needsProject&&(!workspaceRoot||workspaceRoot.uri.scheme!=='file'))throw Error(t('对话目录不在当前工作区，请打开对应项目后再运行。','Open the linked chat folder before running.'))
+  if(needsProject&&!ws.isTrusted){
+   if(!await require('./workspace-trust')(v,t))throw Error(t('未授权，工作流未运行。','Trust not granted. Workflow not started.'))
+   request.signal?.throwIfAborted()
+   if(ws.getWorkspaceFolder(v.Uri.file(request.cwd))?.uri.toString()!==workspaceRoot.uri.toString())throw Error(t('工作区已变化','Workspace changed'))
+  }
   const scope=request.cwd?path.resolve(request.cwd):''
   const tools=workspaceRoot?registry(validEditor,scope,data=>reviewFile(data)):{}
   if(validEditor&&tools.selection){

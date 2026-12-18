@@ -9,7 +9,7 @@ using System.Globalization;
 using System.Text;
 using System.Collections.Generic;
 
-[assembly: System.Reflection.AssemblyVersion("0.5.7.0")]
+[assembly: System.Reflection.AssemblyVersion("0.5.8.0")]
 [assembly: System.Reflection.AssemblyProduct("Codev")]
 class Codev : Form {
  [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -112,14 +112,15 @@ class Codev : Form {
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder sb,int n);
  static IntPtr FindEditor(string path){
-  string name=new DirectoryInfo(path).Name;
+  string name=path==null?null:new DirectoryInfo(path).Name;
   List<IntPtr> hits=new List<IntPtr>();
   EnumWindows(delegate(IntPtr h,IntPtr data){
    if(!IsWindowVisible(h))return true;
    var title=new StringBuilder(1024);
    GetWindowText(h,title,title.Capacity);
    string text=title.ToString();
-   if(!text.EndsWith(" - "+name,StringComparison.OrdinalIgnoreCase)&&!text.EndsWith("/ "+name,StringComparison.OrdinalIgnoreCase))return true;
+   if(name==null&&!System.Text.RegularExpressions.Regex.IsMatch(text,@"^Codev(?:\s*/|$)"))return true;
+   if(name!=null&&!text.EndsWith(" - "+name,StringComparison.OrdinalIgnoreCase)&&!text.EndsWith("/ "+name,StringComparison.OrdinalIgnoreCase))return true;
    try{
     int pid;GetWindowThreadProcessId(h,out pid);
     using(var p=Process.GetProcessById(pid)){
@@ -128,6 +129,7 @@ class Codev : Form {
    }catch{}
    return true;
   },IntPtr.Zero);
+  if(name==null&&hits.Count>0)return hits[0];
   return hits.Count==1?hits[0]:IntPtr.Zero;
  }
  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a,uint b,bool attach);
@@ -163,6 +165,17 @@ class Codev : Form {
    }catch(IOException){}
   };
   timer.Start();
+ }
+ static void ResumeEditor(){
+  // EnumWindows enumerates top-level windows in z-order.
+  IntPtr h=FindEditor(null);
+  if(h!=IntPtr.Zero){
+   if(IsIconic(h))ShowWindowAsync(h,9);
+   RaiseEditor(h,GetForegroundWindow());
+   return;
+  }
+  // With no explicit folder or --new-window the engine restores its own session.
+  StartEditor("--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions")));
  }
  static void Open(int mode){
   try{
@@ -205,7 +218,7 @@ class Codev : Form {
   off=new MenuItem(labels[3],delegate{Bind("off");});
   var menu=new ContextMenu(new MenuItem[]{new MenuItem(labels[0]+"    Ctrl + Alt + O",delegate{Open(1);}),new MenuItem(labels[1]+"    Ctrl + Alt + P",delegate{Open(2);}),new MenuItem(labels[2],delegate{Open(0);}),new MenuItem("-"),shift,alt,off,new MenuItem("-"),new MenuItem(labels[4],delegate{Application.ExitThread();})});
   tray=new NotifyIcon{Text="Codev",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),ContextMenu=menu,Visible=true};
-  tray.DoubleClick+=delegate{Open(1);};
+  tray.DoubleClick+=delegate{try{ResumeEditor();}catch(Exception e){Failure(e);}};
   Bind(File.Exists(pref)?File.ReadAllText(pref):"shift");
   bool a=RegisterHotKey(Handle,2,0x4003,79), b=RegisterHotKey(Handle,3,0x4003,80);
   if(!a||!b)tray.ShowBalloonTip(5000,"Codev",labels[5]+(a?"":" Ctrl+Alt+O")+(b?"":" Ctrl+Alt+P"),ToolTipIcon.Warning);
@@ -219,18 +232,18 @@ class Codev : Form {
  static int Run(string[] args){
   Application.EnableVisualStyles();
   Directory.CreateDirectory(profile);
-  Log("Codev 0.5.7, "+Environment.OSVersion+", root="+root);
+  Log("Codev 0.5.8, "+Environment.OSVersion+", root="+root);
   foreach(string item in new[]{"engine/VSCodium.exe","engine/resources/app/product.json","bootstrap.cjs","settings.json","assistant/package.json","languages/package.json","codex-chat/package.json"}){
    if(!File.Exists(Path.Combine(root,item)))throw new FileNotFoundException("Missing: "+item);
   }
   LoadLabels();
-  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.7"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.8"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
    using(var proc=Process.Start(init)){
     var errors=proc.StandardError.ReadToEndAsync();
     if(!proc.WaitForExit(120000)){proc.Kill();throw new TimeoutException("Codev setup timed out.");}
-    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.7"))){
+    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.8"))){
      if(errors.Wait(2000))Log(errors.Result);
      throw new Exception("Codev setup failed: "+proc.ExitCode);
     }
@@ -247,10 +260,8 @@ class Codev : Form {
   }
   bool first;
   using(var mutex=new Mutex(true,"Local\\CodevLauncher_v2",out first)){
-   if(arg=="--restore"){
-    string restoreArgs="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"));
-    StartEditor(restoreArgs);
-   }else if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
+   if(arg==""||arg=="--restore")ResumeEditor();
+   else if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
    if(first){using(var app=new Codev()){Application.Run();}}
   }
   return 0;

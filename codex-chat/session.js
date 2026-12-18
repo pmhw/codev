@@ -12,8 +12,7 @@ function active(){
   if(typeof route==='string')return route.match(/^\/local\/([a-f0-9-]{36})(?:[/?#]|$)/i)?.[1]
  }catch{}finally{db?.close()}
 }
-function running(t){
- if(t.status?.type==='active'||t.turns.at(-1)?.status==='inProgress')return true
+function lastEvent(t){
  if(!t.path)return false
  let fd
  try{
@@ -28,13 +27,25 @@ function running(t){
    rest=end?lines.shift():''
    for(const line of lines.reverse()){
     if(!line.includes('"event_msg"')||!/(task_started|task_complete|turn_aborted)/.test(line))continue
-    const m=JSON.parse(line)
-    if(m.type==='event_msg'&&['task_started','task_complete','turn_aborted'].includes(m.payload.type))return m.payload.type==='task_started'
+    let m
+    try{m=JSON.parse(line)}catch{continue}
+    if(m.type==='event_msg'&&['task_started','task_complete','turn_aborted'].includes(m.payload?.type))return m.payload
    }
   }
  }catch{}finally{if(fd!=null)fs.closeSync(fd)}
  return false
 }
+function turnState(t){
+ const turn=t.turns?.at(-1),event=lastEvent(t)
+ const same=!!turn?.id&&event?.turn_id===turn.id
+ const stopped=['interrupted','failed','completed'].includes(turn?.status)
+ // A log event can precede thread/read, but cannot cancel another turn.
+ if(event?.type==='task_started'&&(!same||!stopped))return 'running'
+ if(same&&event.type==='turn_aborted')return 'interrupted'
+ if(turn?.status==='inProgress'||t.status?.type==='active')return 'running'
+ return turn?.status==='interrupted'?'interrupted':'idle'
+}
+function running(t){return turnState(t)==='running'}
 function inlineImages(text,cwd,gallery){
  if(!gallery||!cwd||!text.includes('!['))return []
  const images=[]
@@ -108,4 +119,4 @@ function transcript(thread,gallery,details){
  }
  return rows
 }
-module.exports={active,running,transcript,asItem}
+module.exports={active,running,turnState,transcript,asItem}
