@@ -1,0 +1,34 @@
+name: Add verified macOS delta to current release
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Previous version without v
+        required: true
+        type: string
+      arch:
+        type: choice
+        options: [arm64, x64]
+permissions:
+  contents: write
+jobs:
+  delta:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct both official archives and verify patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEV_DELTA_FROM: ${{ inputs.previous }}
+          ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          node src/build-delta.cjs "$ARCH"
+          version=$(node -p "require('./codex-chat/package.json').version")
+          patch="Codev-$version-macOS-$ARCH-from-$CODEV_DELTA_FROM.delta.gz"
+          gh release download "v$version" -p SHA256SUMS.txt
+          shasum -a 256 "$patch" >> SHA256SUMS.txt
+          gh release upload "v$version" "$patch"
+          gh release upload "v$version" SHA256SUMS.txt --clobber

@@ -53,10 +53,23 @@ async function main(arch){
  const win=process.platform==='win32',platform=win?'Windows':'macOS'
  const to=require('../codex-chat/package.json').version
  const zip=path.resolve('Codev-'+to+'-'+platform+'-'+arch+'.zip')
- const res=await fetch('https://api.github.com/repos/pmhw/codev/releases/latest',{headers:{'User-Agent':'Codev-builder'},signal:AbortSignal.timeout(20000)})
- if(!res.ok)throw Error('Release lookup: '+res.status)
- const {latest:from,file}=parse(await res.json(),process.platform,arch)
+ const headers={'User-Agent':'Codev-builder'}
+ if(process.env.GH_TOKEN)headers.Authorization='Bearer '+process.env.GH_TOKEN
+ async function lookup(version){
+  if(version&&!/^\d+\.\d+\.\d+$/.test(version))throw Error('Invalid version')
+  const res=await fetch('https://api.github.com/repos/pmhw/codev/releases/'+(version?'tags/v'+version:'latest'),{headers,signal:AbortSignal.timeout(20000)})
+  if(!res.ok)throw Error('Release lookup: '+res.status)
+  const data=parse(await res.json(),process.platform,arch)
+  if(version&&data.latest!==version)throw Error('Unexpected release tag')
+  return data
+ }
+ const previous=process.env.CODEV_DELTA_FROM
+ const {latest:from,file}=await lookup(previous)
  if(from===to)throw Error('No previous version')
+ if(previous){
+  const release=await lookup(to)
+  await download(release.file,zip,()=>{},AbortSignal.timeout(240000))
+ }
  const work=await io.mkdtemp(path.join(os.tmpdir(),'codev-delta-'))
  try{
   const source=path.join(work,'old.zip')
