@@ -31,10 +31,35 @@ function installCodevWindowMenu(win){
 }
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
 const fpCss=fs.readFileSync(path.join(__dirname,'fingerprint.css'),'utf8').trim()
+// Keep the SCM view switch discoverable even before the pane is hovered.
+const scmCss=`
+.monaco-pane-view .pane>.pane-header.expanded>.actions:has(.codicon-list-tree,.codicon-list-flat){display:initial;flex:1;min-width:0;margin-left:6px}
+.monaco-pane-view .pane>.pane-header>.actions .action-item:has(>.codicon-list-tree,>.codicon-list-flat){margin-right:auto}
+.monaco-pane-view .pane:not(:hover):not(:focus-within)>.pane-header.expanded:not(.actions-always-visible,.focused)>.actions:not(.show-always,.show-expanded):has(.codicon-list-tree,.codicon-list-flat) .action-item:not(:has(.codicon-list-tree,.codicon-list-flat)){visibility:hidden}
+`
+function exposeScmSwitch(s){
+ for(const mode of ['Tree','List']){
+  const key='workbench.scm.action.set'+mode+'ViewModeNavigation'
+  const start=s.indexOf(key),end=s.indexOf('})',start)
+  if(start<0||end<0||end-start>460)throw Error('Missing SCM toolbar action: '+key)
+  const action=s.slice(start,end)
+  if(!action.includes('.SCMTitle')||!action.includes('isHiddenByDefault:!0'))throw Error('Unexpected SCM toolbar action: '+key)
+  s=s.slice(0,start)+action.replace('isHiddenByDefault:!0','isHiddenByDefault:!1')+s.slice(end)
+  // The upstream icon shows the current mode. Match the action's accessible label instead.
+  const definition=s.indexOf('workbench.scm.action.set'+mode+'ViewMode"')
+  const icon=s.indexOf('.list'+(mode==='Tree'?'Flat':'Tree'),definition)
+  if(definition<0||icon<definition||icon>definition+240)throw Error('Missing SCM view icon: '+key)
+  s=s.slice(0,icon)+'.list'+(mode==='Tree'?'Tree':'Flat')+s.slice(icon+9)
+ }
+ return s+'\n/* Codev SCM switch */\n'
+}
 function transform(name,fn){
  const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
- if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(fpCss)&&src.includes(cardCss)&&src.includes(commitCss)&&src.includes(toastCss)))return
- const patched=fn(src)
+ const branded=src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(fpCss)&&src.includes(cardCss)&&src.includes(commitCss)&&src.includes(toastCss))
+ let patched=branded?src:fn(src)
+ if(name===js&&!patched.includes('/* Codev SCM switch */'))patched=exposeScmSwitch(patched)
+ if(name===css&&!patched.includes(scmCss))patched+=scmCss
+ if(branded&&patched===src)return
  if(patched===src)throw Error('Unsupported editor: '+name)
  fs.writeFileSync(file,patched)
  product.checksums[name]=crypto.createHash('sha256').update(patched).digest('base64').replace(/=+$/,'')
