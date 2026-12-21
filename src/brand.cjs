@@ -31,6 +31,12 @@ function installCodevWindowMenu(win){
 }
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
 const fpCss=fs.readFileSync(path.join(__dirname,'fingerprint.css'),'utf8').trim()
+// The Codev button has order -1. Keep the native traffic-light spacer ahead
+// of it and let the workbench hide the spacer in full screen.
+const macControlsCss=`
+.monaco-workbench.mac:not(.web) .part.titlebar .titlebar-left>.window-controls-container{order:-2;margin-right:6px}
+.monaco-workbench.mac:not(.web) .part.titlebar .titlebar-container:not(.counter-zoom)>.titlebar-left>.window-controls-container{min-width:calc(70px / var(--zoom-factor,1))}
+`
 // Keep the SCM view switch discoverable even before the pane is hovered.
 const scmCss=`
 .monaco-pane-view .pane>.pane-header.expanded>.actions:has(.codicon-list-tree,.codicon-list-flat){display:initial;flex:1;min-width:0;margin-left:6px}
@@ -59,6 +65,7 @@ function transform(name,fn){
  let patched=branded?src:fn(src)
  if(name===js&&!patched.includes('/* Codev SCM switch */'))patched=exposeScmSwitch(patched)
  if(name===css&&!patched.includes(scmCss))patched+=scmCss
+ if(name===css&&!patched.includes(macControlsCss))patched+=macControlsCss
  if(branded&&patched===src)return
  if(patched===src)throw Error('Unsupported editor: '+name)
  fs.writeFileSync(file,patched)
