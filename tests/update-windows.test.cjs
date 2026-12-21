@@ -1,4 +1,33 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+test('Interrupted attempts pause only the failed version and cache bytes are reverified',async t=>{
+ const {recordAttempt,paused,cachedDownload}=require('../codex-chat/update')
+ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'codev-cache-'))
+ const old=global.fetch
+ t.after(()=>{global.fetch=old;fs.rmSync(profile,{recursive:true,force:true})})
+ const target='0.5.9'
+ assert.equal(paused(profile,target),false)
+ recordAttempt(profile,{target,ok:false,phase:'preparing'})
+ assert.equal(paused(profile,target),true)
+ assert.equal(paused(profile,'0.5.10'),false)
+ recordAttempt(profile,{target,ok:true})
+ assert.equal(paused(profile,target),false)
+ const data=Buffer.from('release-fixture')
+ const key=require('node:crypto').createHash('sha256').update(data).digest('hex')
+ const file={digest:'sha256:'+key,size:data.length,browser_download_url:'https://example.invalid/delta.gz'}
+ let calls=0
+ global.fetch=async url=>{calls++;return {ok:true,url,body:[data]}}
+ for(let i=0;i<3;i++){
+  if(i===2)fs.writeFileSync(path.join(profile,'update-cache',key),Buffer.alloc(data.length))
+  const dest=path.join(profile,'attempt'+i)
+  await cachedDownload(file,dest,()=>{},new AbortController().signal,profile)
+  assert.deepEqual(fs.readFileSync(dest),data)
+  assert.equal(calls,i===2?2:1)
+ }
+})
+test('Windows installer probe is read-only',{skip:process.platform!=='win32'},()=>{
+ const result=require('child_process').execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',path.resolve(__dirname,'../codex-chat/install.ps1'),'unused app','unused profile','-Probe'],{encoding:'utf8',windowsHide:true})
+ assert.equal(result.trim(),'Codev-ready')
+})
 test('Two live windows compare with the currently installed version and do not re-download',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'codev-version-'))
  t.after(()=>fs.rmSync(root,{force:true,recursive:true}))

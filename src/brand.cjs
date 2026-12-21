@@ -30,9 +30,10 @@ function installCodevWindowMenu(win){
  install()
 }
 const js='vs/workbench/workbench.desktop.main.js',css='vs/workbench/workbench.desktop.main.css'
+const fpCss=fs.readFileSync(path.join(__dirname,'fingerprint.css'),'utf8').trim()
 function transform(name,fn){
  const file=path.join(out,name),src=fs.readFileSync(file,'utf8')
- if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(cardCss)&&src.includes(commitCss)&&src.includes(toastCss)))return
+ if(src.includes('codev-title-update')&&(name===js?src.includes(barSource(src)):src.includes(fpCss)&&src.includes(cardCss)&&src.includes(commitCss)&&src.includes(toastCss)))return
  const patched=fn(src)
  if(patched===src)throw Error('Unsupported editor: '+name)
  fs.writeFileSync(file,patched)
@@ -43,7 +44,7 @@ function barSource(s){
  if(!registry)throw Error('Command registry unavailable')
  const parser=require('../codex-chat/ssh').parseTarget.toString().replace('net.isIPv6(address)',"(()=>{try{return new URL('http://'+host).hostname.startsWith('[')}catch{return false}})()")
  const menus=s.match(/for\(let \w+ of\[(\w+)\.TitleBarContext,\w+\.TitleBarTitleContext\]\)(\w+)\.appendMenuItem/)
- return addCodevBar.toString().replaceAll('CODEV_MENU_IDS',menus?.[1]||'null').replaceAll('CODEV_MENU_REG',menus?.[2]||'null').replace('CODEV_SSH_PARSER',()=>parser).replaceAll('CODEV_REGISTRY',registry)
+ return addCodevBar.toString().replace('CODEV_FP',()=>'('+require('./fingerprint-ui.cjs').toString()+')').replaceAll('CODEV_MENU_IDS',menus?.[1]||'null').replaceAll('CODEV_MENU_REG',menus?.[2]||'null').replace('CODEV_SSH_PARSER',()=>parser).replaceAll('CODEV_REGISTRY',registry)
 }
 function addCodevBar(bar,commands){
  const doc=bar.leftContent.ownerDocument
@@ -210,6 +211,7 @@ function installDividerWheel(doc){
  }
  const refreshModels=make(actions,'button','cv-detect',t('检测模型','Detect models'))
  actions.prepend(refreshModels)
+ CODEV_FP({modal,make,t,run,actions,providers:()=>catalog,selected:()=>provider.value})
  let scan=0,delay,ids=[],enabled=new Set(),viewing=false
  function invalidate(){scan++;clearTimeout(delay);save.disabled=false}
  function counts(){count.textContent=t('启用模型','Enabled')+'   '+enabled.size+' / '+ids.length}
@@ -768,7 +770,7 @@ dialog.codev-provider.cv-approval.cv-ssh{width:min(510px,94vw)}
 .monaco-workbench.monaco-reduce-motion>.notifications-toasts .notification-toast{transition:none!important}
 @media(prefers-reduced-motion:reduce){.monaco-workbench>.notifications-toasts .notification-toast{transition:none!important}}
 `
-transform(css,s=>s+(s.includes(cardCss)?'':cardCss)+(s.includes(commitCss)?'':commitCss)+toastCss+(s.includes('codev-title-update')?'':`
+transform(css,s=>s+(s.includes(cardCss)?'':cardCss)+(s.includes(fpCss)?'':fpCss)+(s.includes(commitCss)?'':commitCss)+toastCss+(s.includes('codev-title-update')?'':`
 .monaco-workbench .part.titlebar .codev-title-update{background:transparent url("../../media/code-icon.svg") center/28px 28px no-repeat!important;border:0!important;position:relative;z-index:5;cursor:pointer!important;width:40px!important;height:100%;padding:0;flex:none;order:-1;-webkit-app-region:no-drag!important}
 .monaco-workbench .part.titlebar .codev-title-update.codev-left{background-size:24px 24px!important}
 .monaco-workbench .part.titlebar .codev-title-update:hover{background-color:#878bd023!important}

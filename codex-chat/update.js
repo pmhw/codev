@@ -41,7 +41,42 @@ async function download(file,dest,report,signal){
  }finally{await handle.close()}
  if(n!==file.size||'sha256:'+hash.digest('hex')!==file.digest)throw Error('SHA-256 mismatch')
 }
-async function prepare({release,file,current,latest,app,temp,signal,report}){
+// Reuse only immutable release bytes, never a previously unpacked staging directory.
+async function cachedDownload(file,dest,report,signal,profile){
+ if(!profile||!/^sha256:[a-f0-9]{64}$/.test(file.digest))return download(file,dest,report,signal)
+ const cache=p.join(profile,'update-cache'),key=file.digest.slice(7)
+ const saved=p.join(cache,key)
+ try{
+  if((await fs.promises.lstat(saved)).isFile()){
+   await fs.promises.copyFile(saved,dest,fs.constants.COPYFILE_EXCL)
+   const hash=crypto.createHash('sha256')
+   for await(const chunk of fs.createReadStream(dest,{signal}))hash.update(chunk)
+   if(hash.digest('hex')===key&&fs.statSync(dest).size===file.size){report(100);return}
+   await fs.promises.unlink(dest)
+   await fs.promises.unlink(saved)
+  }
+ }catch(e){if(e.code!=='ENOENT')throw e}
+ await download(file,dest,report,signal)
+ try{
+  await fs.promises.mkdir(cache,{recursive:true})
+  for(const name of await fs.promises.readdir(cache)){
+   if(name!==key&&/^[a-f0-9]{64}$/.test(name))await fs.promises.unlink(p.join(cache,name))
+  }
+  await fs.promises.copyFile(dest,saved,fs.constants.COPYFILE_EXCL)
+ }catch(e){console.warn('Codev update cache',e.code)}
+}
+function recordAttempt(profile,result){
+ const path=p.join(profile,'update-result.json'),tmp=path+'.'+crypto.randomUUID()
+ fs.writeFileSync(tmp,JSON.stringify(result),{flag:'wx'})
+ fs.renameSync(tmp,path)
+}
+function paused(profile,latest){
+ try{
+  const r=JSON.parse(fs.readFileSync(p.join(profile,'update-result.json'),'utf8'))
+  return r.target===latest&&!r.ok
+ }catch(e){if(e.code==='ENOENT'||e instanceof SyntaxError)return false;throw e}
+}
+async function prepare({release,file,current,latest,app,temp,signal,report,profile}){
  const win=process.platform==='win32',stage=p.join(temp,'stage')
  const exec=require('util').promisify(cp.execFile)
  const {selectDelta,assemble}=require('./delta')
@@ -57,7 +92,7 @@ async function prepare({release,file,current,latest,app,temp,signal,report}){
   try{
    const dest=p.join(temp,'update.gz')
    report('delta',0,patch)
-   await download(patch,dest,n=>report('delta',Math.floor(n*.55),patch),signal)
+   await cachedDownload(patch,dest,n=>report('delta',Math.floor(n*.55),patch),signal,profile)
    signal.throwIfAborted()
    if(!win)await fs.promises.mkdir(stage)
    await assemble(dest,app,win?stage:p.join(stage,'Codev.app'),current,latest,signal,
@@ -74,7 +109,7 @@ async function prepare({release,file,current,latest,app,temp,signal,report}){
  const zip=p.join(temp,'desktop.zip')
  await fs.promises.mkdir(stage)
  report('download',0,file)
- await download(file,zip,n=>report('download',Math.floor(n*.9),file),signal)
+ await cachedDownload(file,zip,n=>report('download',Math.floor(n*.9),file),signal,profile)
  report('extract',94,file)
  await exec(win?p.join(process.env.SystemRoot,'System32','tar.exe'):'/usr/bin/ditto',win?['-xf',zip,'-C',stage]:['-x','-k',zip,stage],{windowsHide:true,signal})
  await validate()
@@ -146,7 +181,7 @@ function reconcile(profile,app,running=loaded){
  const result={target,current,running,ok,reason}
  const claim=file+'.'+process.pid
  try{fs.renameSync(file,claim)}catch(e){if(e.code==='ENOENT')return;throw e}
- fs.writeFileSync(p.join(profile,'update-result.json'),JSON.stringify(result))
+ recordAttempt(profile,result)
  fs.rmSync(claim,{force:true})
  return result
 }
@@ -208,10 +243,6 @@ function updater(ctx,blocked,save){
    const {file,newer,latest}=parse(release,process.platform,process.arch,current)
    Object.assign(status,{latest,newer});emit()
    if(!newer){if(manual)v.window.showInformationMessage(version().title);return}
-   if(!manual&&fs.existsSync(p.join(profile,'update-result.json'))){
-    const previous=JSON.parse(fs.readFileSync(p.join(profile,'update-result.json'),'utf8'))
-    if(previous.target===latest&&!previous.ok){status.failed=true;return}
-   }
    if(!manual&&!v.workspace.getConfiguration('codev').get('autoUpdate',true))return
    if(!manual&&!v.window.state.focused){last=0;return}
    if(unsafe()){
@@ -221,16 +252,32 @@ function updater(ctx,blocked,save){
    owns=acquire(lock)
    if(!owns){if(manual)v.window.showInformationMessage(otherWindow()||t('请稍后重试','Retry shortly'));return}
    if(!syncVersion())return
+   // Recheck while holding the inter-window lock. A previous host may have exited mid-download.
+   if(!manual&&paused(profile,latest)){status.failed=true;return}
+   recordAttempt(profile,{target:latest,current,ok:false,phase:'preparing',started:Date.now()})
    if(!fs.existsSync(p.join(app,win?'Codev.exe':'Contents/MacOS/Codev')))throw Error('Codev installation not found')
    temp=fs.mkdtempSync(p.join(p.dirname(app),'.codev-update-'))
    await v.window.withProgress({location:v.ProgressLocation.Notification,title:t('正在更新 Codev ','Updating Codev ')+latest,cancellable:true},async(progress,cancel)=>{
     const controller=new AbortController()
     cancel.onCancellationRequested(()=>controller.abort())
+    const script=win?'install.ps1':'install.sh'
+    fs.copyFileSync(p.join(ctx.extensionPath,script),p.join(temp,script))
+    const bin=win?p.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'):'/bin/bash'
+    const args=win?['-NoProfile','-NonInteractive','-File',p.join(temp,script)]:[p.join(temp,script)]
+    if(win){
+     try{
+      const {stdout}=await require('util').promisify(cp.execFile)(bin,[...args,app,profile,'-Probe'],{cwd:temp,windowsHide:true,timeout:15000,signal:controller.signal})
+      if(stdout.trim()!=='Codev-ready')throw Error('Installer probe failed')
+     }catch(e){
+      if(controller.signal.aborted)throw e
+      throw Error(t('Windows 未能启动更新脚本，请使用完整安装包。','Windows could not start the updater. Use the full installer.')+' '+(e.code||''))
+     }
+    }
     let prev=0
     const labels={delta:t('增量下载','Incremental download'),assemble:t('正在组装并校验','Rebuilding and verifying'),
      download:t('完整包下载','Full download'),extract:t('正在验证并解压','Verifying and extracting')}
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(1200000)])
-    await prepare({release,file,current,latest,app,temp,signal,report(phase,percent,asset){
+    await prepare({release,file,current,latest,app,temp,signal,profile,report(phase,percent,asset){
      if(status.percent===percent&&status.phase===phase)return
      status.percent=percent;status.phase=phase
      status.detail=labels[phase]+' · '+(asset.size/1048576).toFixed(1)+' MB'
@@ -247,10 +294,6 @@ function updater(ctx,blocked,save){
     await new Promise(r=>setTimeout(r,1800))
     if(controller.signal.aborted||unsafe())throw Error(t('已暂缓更新','Update deferred'))
     if(!syncVersion())return
-    const script=win?'install.ps1':'install.sh'
-    fs.copyFileSync(p.join(ctx.extensionPath,script),p.join(temp,script))
-    const bin=win?p.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'):'/bin/bash'
-    const args=win?['-NoProfile','-NonInteractive','-File',p.join(temp,script)]:[p.join(temp,script)]
     const proc=cp.spawn(bin,[...args,app,profile,...(win?['-Handshake']:[])],{detached:true,cwd:temp,windowsHide:true,stdio:'ignore'})
     await new Promise((ok,fail)=>{proc.once('spawn',ok);proc.once('error',fail)})
     function handoff(){
@@ -282,7 +325,15 @@ function updater(ctx,blocked,save){
    try{fs.appendFileSync(p.join(profile,'update.log'),new Date().toISOString()+' '+status.phase+' '+current+' -> '+status.latest+' '+e.message+' '+(e.cause?.code||'')+'\n')}catch{}
    status.failed=true
    if(!status.latest)status.latest=t('暂不可用','Unavailable')
-   if(manual||owns)v.window.showWarningMessage('Codev · '+e.message)
+   if(owns&&!handed){
+    try{recordAttempt(profile,{target:status.latest,current,ok:false,phase:status.phase,reason:e.message})}catch{}
+    const get=t('下载完整安装包','Get full installer')
+    const msg=t('本版本已暂停自动重试，可手动检查更新。','Automatic retries paused for this release. Check manually.')
+    const url='https://github.com/'+repo+'/releases/'+(win&&process.arch==='x64'?'download/v'+status.latest+'/Codev-'+status.latest+'-Windows-x64-Setup.exe':'tag/v'+status.latest)
+    Promise.resolve(v.window.showWarningMessage('Codev · '+e.message+' · '+msg,get)).then(choice=>{
+     if(choice===get)return v.env.openExternal(v.Uri.parse(url))
+    }).catch(console.warn)
+   }else if(manual||owns)v.window.showWarningMessage('Codev · '+e.message)
   }finally{
    if(owns&&!handed){
     try{owns.release()}catch(e){console.warn('Codev update lock',e.message)}
@@ -296,4 +347,4 @@ function updater(ctx,blocked,save){
  ctx.subscriptions.push(changed,v.commands.registerCommand('codev.version',()=>version()),v.commands.registerCommand('codev.update',()=>check(true)),v.window.onDidChangeWindowState(s=>{if(s.focused&&Date.now()-last>1800000)check(false)}),{dispose(){clearTimeout(initial);clearInterval(timer);clearInterval(pulse);fs.rmSync(marker,{force:true})}})
  return {version,changed}
 }
-module.exports={reconcile,updater,parse,download,installedVersion,acquire,lockInfo,prepare}
+module.exports={cachedDownload,recordAttempt,paused,reconcile,updater,parse,download,installedVersion,acquire,lockInfo,prepare}

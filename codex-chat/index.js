@@ -1271,7 +1271,7 @@ function activate(ctx){
  ctx.subscriptions.push(v.commands.registerCommand('codev.chooseWorkflow',async()=>{await focus();if(ready)return chooseWorkflow(selected());pending.push({kind:'chooseWorkflow'})}))
  ctx.subscriptions.push(v.commands.registerCommand('codev.teamApi',()=>v.commands.executeCommand('codev.openApiWindow')))
  ctx.subscriptions.push(v.commands.registerCommand('codev.providerRequest',async m=>{
-  if(!['apiList','apiTest','apiSave','apiDetect','apiViewKey'].includes(m?.kind))return {error:'Invalid request'}
+  if(!['apiFingerprint','apiList','apiTest','apiSave','apiDetect','apiViewKey'].includes(m?.kind))return {error:'Invalid request'}
   try{const providers=await teamBusy.configure(m);if(m.kind==='apiSave')publishModels();return {providers}}
   catch(e){return {error:String(e.message).slice(0,250)}}
  }))

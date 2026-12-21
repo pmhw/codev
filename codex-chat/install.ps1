@@ -1,4 +1,5 @@
-param([string]$Root,[string]$ProfileDir,[switch]$Handshake)
+param([string]$Root,[string]$ProfileDir,[switch]$Handshake,[switch]$Probe)
+if($Probe){Write-Output 'Codev-ready';exit 0}
 $ErrorActionPreference='Stop'
 $stage=Join-Path $PSScriptRoot 'stage'
 $old=Join-Path $PSScriptRoot 'previous'

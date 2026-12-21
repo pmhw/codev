@@ -418,7 +418,9 @@ module.exports=function register(v,ctx){
   }finally{chatRuns--}
  }
 
+ const fingerprint=require('./fingerprint').create(library,t)
  busy.configure=async m=>{
+  if(m.kind==='apiFingerprint')return fingerprint(m)
   if(m.kind==='apiList')return library.list()
   if(m.kind==='apiViewKey'){
    const p=(await library.list()).find(x=>x.id===m.provider&&x.has)
