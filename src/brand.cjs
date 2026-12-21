@@ -211,7 +211,6 @@ function installDividerWheel(doc){
  }
  const refreshModels=make(actions,'button','cv-detect',t('检测模型','Detect models'))
  actions.prepend(refreshModels)
- CODEV_FP({modal,make,t,run,actions,providers:()=>catalog,selected:()=>provider.value})
  let scan=0,delay,ids=[],enabled=new Set(),viewing=false
  function invalidate(){scan++;clearTimeout(delay);save.disabled=false}
  function counts(){count.textContent=t('启用模型','Enabled')+'   '+enabled.size+' / '+ids.length}
@@ -318,6 +317,20 @@ function installDividerWheel(doc){
  apiButton.onclick=openProvider
  bar._register(CODEV_REGISTRY.registerCommand('codev.openApiWindow',openProvider))
  bar._register({dispose:()=>modal.remove()})
+ // Bind the provider window first. A detector error must not break other title bar controls.
+ try{
+  const mountFingerprint=CODEV_FP
+  const detector=mountFingerprint({modal,make,t,run,actions,providers:()=>catalog,selected:()=>provider.value})
+  bar._register(detector)
+  bar._register(CODEV_REGISTRY.registerCommand('codev.openFingerprintWindow',async()=>{
+   if(!modal.open){
+    const response=await run('codev.providerRequest',{kind:'apiList'})
+    if(response.error)throw Error(response.error)
+    catalog=response.providers
+   }
+   detector.open()
+  }))
+ }catch(error){console.error('Codev fingerprint initialization failed',error)}
 
  const approvals=[]
  let shown=null,closing=false

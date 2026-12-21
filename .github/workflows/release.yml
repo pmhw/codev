@@ -39,9 +39,9 @@ jobs:
         run: |
           $dir=Join-Path $env:RUNNER_TEMP ('Codev smoke '+[guid]::NewGuid())
           $profilePath=Join-Path $env:LOCALAPPDATA 'Codev'
-          $installer=Get-Item 'Codev-0.5.10-Windows-x64-Setup.exe'
+          $installer=Get-Item 'Codev-0.5.11-Windows-x64-Setup.exe'
           $p=Start-Process -FilePath $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.10")){
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.11")){
             Get-Content "$profilePath\startup.log" -ErrorAction SilentlyContinue
             throw "Installer smoke test failed: $($p.ExitCode)"
           }
@@ -58,7 +58,7 @@ jobs:
           if(!$launcher.HasExited){$launcher.Kill();$launcher.WaitForExit()}
           Start-Sleep -Seconds 2
           $p=Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru -WindowStyle Hidden
-          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.10")){throw 'Uninstall test failed'}
+          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$dir\Codev.exe") -or !(Test-Path -LiteralPath "$profilePath\.codev-0.5.11")){throw 'Uninstall test failed'}
       - if: runner.os == 'macOS'
         run: bash src/build-mac.sh ${{ matrix.arch }}
       - name: Build and verify incremental update
@@ -92,7 +92,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(ls Codev-*.zip | wc -l)" = 3
-          test -s Codev-0.5.10-Windows-x64-Setup.exe
+          test -s Codev-0.5.11-Windows-x64-Setup.exe
           test -s Codev-Update-Repair.exe
           mkdir Codev-Mac-CLI-Fix
           cp src/repair-mac.command codex-chat/{cli,server}.js Codev-Mac-CLI-Fix/
@@ -105,4 +105,4 @@ jobs:
           shopt -s nullglob
           files=(Codev-*.zip Codev-*.exe Codev-*.delta.gz)
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create v0.5.10 "${files[@]}" SHA256SUMS.txt --title "Codev 0.5.10" --notes-file RELEASE.md --target "$GITHUB_SHA"
+          gh release create v0.5.11 "${files[@]}" SHA256SUMS.txt --title "Codev 0.5.11" --notes-file RELEASE.md --target "$GITHUB_SHA"

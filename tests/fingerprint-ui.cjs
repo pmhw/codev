@@ -1,5 +1,5 @@
 const {chromium}=require('../codex-chat/node_modules/playwright-core'),fs=require('node:fs'),assert=require('node:assert/strict')
-const ui=require('../src/fingerprint-ui.cjs')
+const base=process.env.CODEV_TEST_APP||'engine/resources/app'
 ;(async()=>{
  let n=0
  const server=require('node:http').createServer((req,res)=>{
@@ -16,16 +16,26 @@ const ui=require('../src/fingerprint-ui.cjs')
   p.on('pageerror',e=>errors.push(e.message))
   const list=async()=>[{id:'saved',base:'http://127.0.0.1:'+server.address().port+'/v1',models:['local-fixture']}]
   const handler=require('../codex-chat/fingerprint').create({list,key:async()=>''},a=>a)
-  await p.exposeFunction('request',async(_,m)=>({providers:await handler(m)}))
-  const brand=fs.readFileSync('src/brand.cjs','utf8')
-  const css=brand.slice(brand.indexOf('.codev-provider label:has'),brand.indexOf('.codev-version-card{'))
-  await p.setContent('<style>body{background:#101215;--vscode-input-background:#15171e;--vscode-button-secondaryBackground:#333540;--vscode-button-background:#b5b2fc;--vscode-button-foreground:#171921;--vscode-button-secondaryForeground:#ddd}'+css+fs.readFileSync('src/fingerprint.css','utf8')+'</style><dialog class="codev-provider"><div class="cv-api-actions"><button>保存</button></div></dialog>')
-  await p.addScriptTag({content:'window.mount='+ui.toString()})
-  await p.evaluate(data=>{
-   const modal=document.querySelector('dialog');modal.showModal()
-   const make=(parent,tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;parent.append(el);return el}
-   window.mount({modal,make,t:a=>a,run:window.request,actions:modal.firstChild,providers:()=>data,selected:()=>data[0].id})
-  },await list())
+  await p.exposeFunction('request',async(_,m)=>({providers:m.kind==='apiList'?await list():await handler(m)}))
+  const brand=fs.readFileSync(base+'/out/vs/workbench/workbench.desktop.main.css','utf8')
+  const css=brand.slice(brand.indexOf('.codev-provider .cv-models'),brand.indexOf('.codev-version-card{',brand.indexOf('.codev-provider .cv-models')))
+  await p.setContent('<style>body{background:#101215;--vscode-input-background:#15171e;--vscode-button-secondaryBackground:#333540;--vscode-button-background:#b5b2fc;--vscode-button-foreground:#171921;--vscode-button-secondaryForeground:#ddd}'+css+fs.readFileSync('src/fingerprint.css','utf8')+'</style><div id="bar"></div>')
+  const workbench=fs.readFileSync(base+'/out/vs/workbench/workbench.desktop.main.js','utf8')
+  const from=workbench.indexOf('function addCodevBar(')
+  const script=workbench.slice(from,workbench.indexOf('})(this,this.instantiationService.invokeFunction',from)+1)
+  const registry=script.match(/(\w+)\.registerCommand\('codev.openApiWindow/)[1]
+  const menu=script.match(/(\w+)\.appendMenuItem/)[1],ids=script.match(/(\w+)\.TitleBarContext/)[1]
+  await p.addScriptTag({content:'window.mount=('+registry+','+menu+','+ids+')=>('+script+')'})
+  await p.evaluate(()=>{
+   document.documentElement.lang='zh-CN'
+   const root=document.querySelector('#bar')
+   window.registered={}
+   const run=window.mount({registerCommand:(id,fn)=>{window.registered[id]=fn}},{appendMenuItem(){}},{})
+   run({rootContainer:root,leftContent:root,rightContent:root,_register(){}},{executeCommand:window.request})
+  })
+  await p.click('.codev-api-launch')
+  await p.waitForSelector('#apiProvider option[value="saved"]',{state:'attached'})
+  if(process.argv[2])await p.screenshot({path:process.argv[2]+'/entry.png'})
   await p.click('.cv-fp-launch')
   await p.click('.cv-fp .cv-api-save')
   await p.waitForSelector('.fp-rank')
@@ -44,6 +54,11 @@ const ui=require('../src/fingerprint-ui.cjs')
   if(process.argv[2])await p.screenshot({path:process.argv[2]+'/manual.png'})
   await p.keyboard.press('Escape')
   await p.locator('.cv-fp').waitFor({state:'hidden'})
+  await p.click('dialog[open] .cv-api-close')
+  await p.evaluate(()=>window.registered['codev.openFingerprintWindow']())
+  await p.waitForSelector('dialog.cv-fp[open]')
+  await p.waitForSelector('.cv-fp .fp-item')
+  assert.equal(await p.locator('dialog[open]').count(),1)
   assert.deepEqual(errors,[])
   console.log('API, manual, narrow layout and Escape passed')
  }finally{await b.close();server.close()}

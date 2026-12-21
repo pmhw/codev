@@ -1269,6 +1269,7 @@ function activate(ctx){
  ctx.subscriptions.push(v.window.registerWebviewViewProvider('codev.dialog',provider,{webviewOptions:{retainContextWhenHidden:true}}))
  const focus=()=>v.commands.executeCommand('codev.dialog.focus')
  ctx.subscriptions.push(v.commands.registerCommand('codev.chooseWorkflow',async()=>{await focus();if(ready)return chooseWorkflow(selected());pending.push({kind:'chooseWorkflow'})}))
+ ctx.subscriptions.push(v.commands.registerCommand('codev.fingerprint',()=>v.commands.executeCommand('codev.openFingerprintWindow')))
  ctx.subscriptions.push(v.commands.registerCommand('codev.teamApi',()=>v.commands.executeCommand('codev.openApiWindow')))
  ctx.subscriptions.push(v.commands.registerCommand('codev.providerRequest',async m=>{
   if(!['apiFingerprint','apiList','apiTest','apiSave','apiDetect','apiViewKey'].includes(m?.kind))return {error:'Invalid request'}

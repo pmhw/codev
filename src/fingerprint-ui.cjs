@@ -132,6 +132,7 @@ module.exports=function fingerprintUI({modal,make,t,run,actions,providers,select
  api.onclick=()=>{auto=true;clear();controls()}
  reset.onclick=fresh
  launch.onclick=()=>{
+  if(view.open)return
   options=[];model.replaceChildren()
   for(const p of providers())for(const name of p.models){
    if(p.disabled?.includes(name))continue
@@ -143,5 +144,6 @@ module.exports=function fingerprintUI({modal,make,t,run,actions,providers,select
  }
  close.onclick=()=>view.close()
  view.onkeydown=e=>e.stopPropagation()
- view.onclose=()=>{stop();rows=[];samples.replaceChildren();clear();launch.focus()}
+ view.onclose=()=>{stop();rows=[];samples.replaceChildren();clear();if(modal.open)launch.focus()}
+ return {open:()=>launch.click(),dispose(){stop();view.remove();launch.remove()}}
 }
