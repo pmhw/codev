@@ -20,7 +20,7 @@ function activate(ctx){
  const gallery=require('./images').createGallery()
  const snippets=require('./snippets')
  const candidates=new Map()
- const describe=a=>a.attached.map(x=>x.snippet?{name:x.name,code:{id:x.snippet.id,raw:x.snippet.raw,count:x.snippet.count,linked:!!x.snippet.source}}:gallery.describe(x))
+ const describe=a=>a.attached.map(x=>x.snippet?{name:x.name,code:{id:x.snippet.id,raw:x.snippet.raw,count:x.snippet.count,linked:!!x.snippet.source}}:x.relative?{...gallery.describe(x),relative:x.relative,directory:x.directory}:gallery.describe(x))
  const present=a=>{if(displayed(a.key))tell('attachments',{key:a.key,items:describe(a)});strip()}
 
  let lastRoute,view,reader,ready=false,models=[],pending=[],current='home',initializing=false,sequence=0,projects=[],disposed=false
@@ -34,6 +34,12 @@ function activate(ctx){
   if(['models','chatPalette','imageData'].includes(kind))for(const slot of floats.values())if(slot.ready)slot.panel.webview.postMessage(message)
  }
  const get=async(method,args)=>{if(!reader||reader.closed)reader=new Server();return reader.request(method,args)}
+ const connection=require('./writer-standby')
+ const writers=connection.standby(Server)
+ ctx.subscriptions.push({dispose:writers.discard})
+ if(v.workspace.onDidChangeConfiguration)ctx.subscriptions.push(v.workspace.onDidChangeConfiguration(e=>{
+  if(e.affectsConfiguration('codev.codexPath'))writers.discard()
+ }))
  const apiContext=require('./provider-context')
  const providerChat=require('./provider-chat'),library=require('./team-library')(ctx)
  const records=()=>ctx.globalState.get('codev.connections.v1',[])||[]
@@ -405,6 +411,25 @@ function activate(ctx){
  }
  const home=make('home',{name:'Codex'})
  const selected=()=>tabs.get(current)||home
+ ctx.subscriptions.push(v.commands.registerCommand('codev.dropContext',async urls=>{
+  if(!view?.visible||!ready||!Array.isArray(urls)||!urls.length)return
+  const a=selected(),{cwd,workflow}=a
+  const blocked=()=>a.busy&&(!a.turn||workflow)
+  try{
+   if(blocked())throw Error(tr('请在当前任务结束后添加引用','Attach after this task finishes'))
+   const items=await require('./explorer-drop').references(v,cwd,urls,workflow,tr)
+   if(selected()!==a||a.cwd!==cwd||a.workflow!==workflow||blocked()||!view.visible)return
+   for(const item of items){
+    if(a.attached.some(x=>{
+     const file=x.sourcePath||x.input.path
+     return file&&!path.relative(file,item.sourcePath)
+    }))continue
+    if(workflow&&a.attached.length)throw Error(tr('请先移除原有协作附件','Remove the current workflow attachment first'))
+    a.attached.push(item)
+   }
+   a.error='';present(a)
+  }catch(e){if(selected()===a)fail(a,e)}
+ }))
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
   const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
@@ -507,12 +532,13 @@ function activate(ctx){
  }
  async function refresh(a,force=false){
   if(!a?.id||a.busy||a.loading||disposed)return
-  const id=a.id,token=++a.epoch;a.loading=true
+  const id=a.id,token=++a.epoch,prior=connection.stamp(a.sessionFile);a.loading=true
   try{
    const {thread:t}=await get('thread/read',{threadId:id,includeTurns:true})
    if(token!==a.epoch||a.busy||a.id!==id||!tabs.has(a.key))return
    a.sessionFile=t.path
    const external=running(t)
+   a.completedHead=external?undefined:connection.completed(t,prior)
    const details=new Map()
    const data={...binding(t),name:a.origin?a.name:(t.name||t.preview?.slice(0,44)||a.name),model:t.model,rows:transcript(t,gallery,details),external}
    data.rows.push(...await relatedTurns(a,t,details))
@@ -705,7 +731,12 @@ function activate(ctx){
    let cwd=a.cwd||folder()
    if(!cwd){const picked=await v.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false});cwd=picked?.[0]?.fsPath}
    if(!cwd||!fs.statSync(cwd).isDirectory())throw Error(tr('请先打开本地项目文件夹。','Open a local folder first.'))
-   const before=a.id?(await get('thread/read',{threadId:a.id,includeTurns:true})).thread:null
+   const clock=Date.now()
+   writers.prepare()
+   const cached=connection.reuse(a.completedHead,a.id)
+   a.completedHead=undefined
+   const before=a.id?cached||(await get('thread/read',{threadId:a.id,includeTurns:true})).thread:null
+   const checkedAt=Date.now()
    const state=before?turnState(before):'idle'
    if(state==='running')throw Error(tr('Codex 仍在执行，草稿已保留。','Codex is still running. Draft kept.'))
    a.external=false;a.pendingCommands=[]
@@ -757,7 +788,7 @@ function activate(ctx){
     }
     if(method==='turn/completed'&&p.turn.id===a.turn)a.queue?.complete(p.turn)
    }
-   const writer=a.writer=new Server(notify,(k,p)=>approve(()=>a,writer,targetId,k,p))
+   const writer=a.writer=writers.take(notify,(k,p)=>approve(()=>a,writer,targetId,k,p))
    writer.project=cwd;writer.planning=!!m.planning;writer.readOnly=!!m.readOnly;writer.cancel=new AbortController()
    writer.child.on('exit',()=>{if(a.writer===writer)finish(a,Error(tr('Codex 已断开','Codex disconnected')))})
    const params={cwd,approvalPolicy:m.planning?'never':'on-request',sandbox:m.readOnly?'read-only':'workspace-write'}
@@ -805,7 +836,7 @@ function activate(ctx){
     }
    }
    if(a.writer!==writer)return
-   if(!fresh&&!branch&&state==='interrupted'&&init.thread.turns?.length&&init.thread.turns.at(-1).id!==before.turns.at(-1).id)throw Error(tr('对话已更新，请检查后重发。','Chat changed. Review before sending.'))
+   if(!fresh&&!branch&&(cached||state==='interrupted')&&init.thread.turns?.length&&init.thread.turns.at(-1).id!==before.turns.at(-1).id)throw Error(tr('对话已更新，请检查后重发。','Chat changed. Review before sending.'))
    if(!fresh&&!branch&&running({...init.thread,turns:init.thread.turns||[]}))throw Error(tr('原对话正在回复，请稍后重试。','Chat is working. Please wait.'))
    if(!fresh&&init.thread.id!==targetId)throw Error('Codex thread mismatch')
    if(fresh&&find(init.thread.id))throw Error('Duplicate thread')
@@ -826,6 +857,7 @@ function activate(ctx){
     if(selectedModel.levels?.includes(m.effort))turn.effort=m.effort
    }
    require('./plan-mode').configure(turn,init,m.planning,a.wasPlanning||a.rows.at(-1)?.type==='plan')
+   const resumeAt=Date.now()
    // Never replay a turn after a timeout or an ambiguous transport error.
    let result
    try{result=await writer.request('turn/start',turn)}
@@ -836,6 +868,7 @@ function activate(ctx){
     result=await writer.request('turn/start',{...turn,threadId:targetId})
    }
    if(a.writer!==writer)return
+   if(Date.now()-clock>2000)console.info('[Codev] Slow Codex send (ms)',{cached:!!cached,check:checkedAt-clock,acquireAndResume:resumeAt-checkedAt,start:Date.now()-resumeAt})
    if(branch){
     const original=a
     a=make(crypto.randomUUID(),{id:targetId,origin:original.id,cwd,projectId:original.projectId,writer,busy:true,
@@ -933,7 +966,17 @@ function activate(ctx){
    finally{tell('pasteDone',{key:m.key,token:m.token})}
    return
   }
-  if(m.kind==='dirty'){const a=tabs.get(m.key);if(a&&a.dirty!==!!m.value){a.dirty=!!m.value;strip()}return}
+  if(m.kind==='dirty'){
+   const a=tabs.get(m.key)
+   if(a&&a.dirty!==!!m.value){
+    a.dirty=!!m.value;strip()
+    if(a.dirty&&!a.busy&&!a.provider&&!a.workflow&&v.workspace.isTrusted){
+     // Initialization only. No thread lock or draft content until Send.
+     try{writers.prepare()}catch{} // Surface launch errors on explicit send.
+    }
+   }
+   return
+  }
   if(m.kind==='select'){
    const a=tabs.get(m.key);if(!a)return
    select(a);return refresh(a,true).catch(e=>fail(a,e))

@@ -118,6 +118,50 @@ function installDividerWheel(doc){
  const zh=(doc.documentElement.lang||navigator.language).startsWith('zh')
  const update=zh?'检查 Codev 更新':'Check for Codev updates'
  const t=(cn,en)=>zh?cn:en
+ // Explorer drags disable iframe hit testing in the workbench. Handle only
+ // our sidebar, leaving editor drops and external image drops untouched.
+ function installExplorerDrop(){
+  let resources=[],hint
+  const hide=()=>{hint?.remove();hint=null}
+  const reset=()=>{hide();resources=[]}
+  function start(e){
+   reset()
+   if(!e.target.closest?.('.explorer-folders-view'))return
+   try{
+    const list=e.dataTransfer.getData('text/uri-list')
+    const urls=list?list.split(/\r?\n/):JSON.parse(e.dataTransfer.getData('ResourceURLs'))
+    if(Array.isArray(urls))resources=urls.filter(x=>typeof x==='string'&&x.startsWith('file:'))
+   }catch{}
+  }
+  function handle(e){
+   if(!resources.length)return
+   const frame=[...doc.querySelectorAll('iframe.webview[src*="extensionId=codev.codex-chat&"][src*="purpose=webviewView"]')].find(f=>{
+    const b=f.getBoundingClientRect()
+    return f.checkVisibility()&&e.clientX>=b.left&&e.clientX<b.right&&e.clientY>=b.top&&e.clientY<b.bottom
+   })
+   if(!frame){if(e.type==='drop')reset();else hide();return}
+   e.preventDefault();e.stopImmediatePropagation()
+   e.dataTransfer.dropEffect='copy'
+   if(e.type==='drop'){
+    const urls=resources
+    reset()
+    void run('codev.dropContext',urls)
+    return
+   }
+   if(!hint){
+    hint=doc.createElement('div')
+    hint.style.cssText='position:absolute;inset:6px;z-index:20;pointer-events:none;display:grid;place-items:center;border:1px dashed var(--vscode-focusBorder);border-radius:10px;background:var(--vscode-editorGroup-dropBackground,#8883)'
+    const label=doc.createElement('span')
+    label.style.cssText='padding:8px 14px;background:var(--vscode-editorWidget-background);color:var(--vscode-foreground);border:1px solid var(--vscode-focusBorder);border-radius:8px'
+    label.textContent=t('松开以引用到当前对话','Drop to attach to chat')+' · '+resources.length
+    hint.append(label);frame.parentElement.append(hint)
+   }
+  }
+  const listeners=[['dragstart',start,false],['dragover',handle,true],['drop',handle,true],['dragend',reset,true],['dragleave',e=>{if(!e.relatedTarget)hide()},true]]
+  for(const args of listeners)doc.addEventListener(...args)
+  return ()=>{reset();for(const args of listeners)doc.removeEventListener(...args)}
+ }
+ bar._register({dispose:installExplorerDrop()})
  if(CODEV_MENU_REG&&CODEV_MENU_IDS){
   for(const menu of [CODEV_MENU_IDS.TitleBarContext,CODEV_MENU_IDS.TitleBarTitleContext]){
    bar._register(CODEV_MENU_REG.appendMenuItem(menu,{command:{id:'codev.restoreWindow',title:t('还原历史窗口…','Restore Previous Window…')},group:'1_codev',order:1}))

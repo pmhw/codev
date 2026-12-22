@@ -667,3 +667,6 @@ body.tinted *{scrollbar-color:var(--outline) transparent}
 .recentList small{white-space:nowrap}
 .recentList .recentAll{font-size:12px;justify-content:center}
 @media(prefers-reduced-motion:no-preference){.recentPanel[open] .recentList{animation:pasteReveal .16s ease-out}}
+
+.attachment .refIcon{display:flex;flex:none;color:var(--vscode-textLink-foreground,#b8baff)}
+.attachment .refIcon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}

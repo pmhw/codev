@@ -210,7 +210,12 @@ function files(items){
    }
    box.append(chip,plain)
   }else if(f.preview)box.append(thumbnail(f.preview,true))
-  else box.append(element('span','',name))
+  else if(f.relative){
+   const badge=element('i','refIcon')
+   icon(badge,f.directory?'folder':'docFile')
+   box.title=f.relative+(f.directory?t(' · 仅引用目录路径',' · Directory path only'):'')
+   box.append(badge,element('span','',name))
+  }else box.append(element('span','',name))
   const close=action('x',()=>post('remove',{index,snippet:f.code?.id}))
   close.title=t('移除','Remove')+' '+name;close.setAttribute('aria-label',close.title)
   box.append(close);$('files').append(box)
