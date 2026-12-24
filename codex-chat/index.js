@@ -432,7 +432,7 @@ function activate(ctx){
  }))
  const find=id=>id&&[...tabs.values()].find(a=>a.id===id)
  function save(){
-  const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,
+  const extra=[...tabs.values()].slice(1).map(({key,id,name,cwd,projectId,origin,provider,workflow,model,rows,fromStart})=>({key,id,name,cwd,projectId,origin,provider,workflow,model,fromStart,
    ...(provider||workflow||rows.some(r=>r.flowAt!==undefined)?{rows:(provider?apiContext.retained(rows):rows.filter(r=>r.flowAt!==undefined).slice(-40)).map(({type,flowAt,taskMode,audience,anchor,itemId,text,partial,images,tool,state,command,code,failure,lookup,relative,implement,agentPlan,inspection,label,ms,role,model,position,total,steps,blocked,files,exports,content,table})=>({type,flowAt,taskMode,audience,anchor,itemId,text:text?.slice(0,32000),partial,tool,state,command,code,failure,lookup,relative,implement,agentPlan,inspection,label,ms,role,model,position,total,steps,blocked,files,exports,content,table,images:images?.filter(i=>i.blob).map(({name,blob})=>({name,blob}))}))}:{})}))
   return ctx.workspaceState?.update('codev.tabs.v1',{extra,current,sequence,homeId:home.id,homeCwd:home.cwd,homeWorkflow:home.workflow,homeRows:home.rows.filter(r=>r.flowAt!==undefined).slice(-40)})
  }
@@ -490,8 +490,8 @@ function activate(ctx){
     seen.add(t.id)
     data.push({id:t.id,at:t.updatedAt*1000,name:t.name||t.preview?.slice(0,52)||'Codex',...binding(t)})
    }
-   const found=restoreId?data.some(row=>row.id===restoreId&&local(row)):data.some(row=>local(row)&&!find(row.id))
-   if(!workspace||found||!list.nextCursor||cursor===list.nextCursor||!list.data.length)break
+   const found=restoreId?data.some(row=>row.id===restoreId&&(local(row)||!folder())):data.some(row=>local(row)&&!find(row.id))
+   if((!workspace&&!restoreId)||found||!list.nextCursor||cursor===list.nextCursor||!list.data.length)break
    cursor=list.nextCursor
   }while(data.length<1000)
   return data.sort((a,b)=>b.at-a.at)
@@ -596,7 +596,7 @@ function activate(ctx){
    await loadProjects()
    const route=auto()?active():null
    recentThreads=await history({restoreId:saved?.homeId,workspace:!!folder()&&!home.id})
-   const list=recentThreads.filter(local)
+   const list=recentThreads.filter(row=>local(row)||(!folder()&&row.id===saved?.homeId&&saved.homeCwd&&norm(row.cwd)===norm(saved.homeCwd)))
    lastRoute=route;const hit=list.find(x=>x.id===saved?.homeId&&!find(x.id))||list.find(x=>x.id===route&&!find(x.id))||list.find(x=>!find(x.id))
    if(hit&&!home.id)Object.assign(home,hit)
    if(!home.id)Object.assign(home,newBinding(home))
@@ -718,7 +718,9 @@ function activate(ctx){
     if(disposed||a.busy||a.dirty||a.attached.length||parent.busy||parent.dirty||parent.attached.length||!tabs.has(parent.key)||!tabs.has(a.key))return
     await refresh(parent,true).catch(()=>{})
     if(!parent.rows.some(r=>r.type==='linkedTurn'&&r.key===a.key)||a.busy||a.dirty||a.attached.length||parent.busy)return
-    if(current===a.key){a.folded=true;select(parent,false)}
+    // Keep the active continuation selected. Folding it back onto the
+    // locked parent would fork again on the very next message.
+    if(current!==a.key&&!floats.has(a.key)){a.folded=true;strip()}
    },900)
   }
   if(a.id)setTimeout(()=>{if(!disposed&&tabs.has(a.key)&&!a.busy)refresh(a,true).catch(e=>fail(a,e))},650)
@@ -795,7 +797,8 @@ function activate(ctx){
    if(models.some(x=>x.id===m.model))params.model=m.model
    const fresh=!a.id
    if(fresh&&a.projectId)params.projectId=a.projectId
-   const policy=v.workspace.getConfiguration('codev.chat').get('writerConflict','wait')
+   const configured=v.workspace.getConfiguration('codev.chat').get('writerConflict','wait')
+   const policy=(a===home||a.fromStart)&&configured==='continue'?'ask':configured
    const conflict=e=>/already has an active writer/i.test(e?.message||'')
    const occupied=()=>Error(tr('此对话仍由其他窗口占用。消息未发送，草稿已保留。','Another window owns this chat. Your draft was kept.'))
    let branch=false,init
@@ -872,8 +875,8 @@ function activate(ctx){
    if(branch){
     const original=a
     a=make(crypto.randomUUID(),{id:targetId,origin:original.id,cwd,projectId:original.projectId,writer,busy:true,
-     name:original.origin?original.name:tr('分支 · ','Branch · ')+original.name,rows:original.rows.slice(),details:new Map(original.details)})
-    original.writer=null;original.busy=false;original.dirty=false;original.attached.splice(0,sent.length)
+     fromStart:original.fromStart,name:original.origin?original.name:tr('分支 · ','Branch · ')+original.name,rows:original.rows.slice(),details:new Map(original.details)})
+    original.fromStart=false;original.writer=null;original.busy=false;original.dirty=false;original.attached.splice(0,sent.length)
     tell('accepted',{key:original.key,id:original.id})
     if(current===original.key)current=a.key
     else if(floats.has(original.key))retarget(original,a)
@@ -1005,11 +1008,19 @@ function activate(ctx){
   if(m.kind==='resumeTask')return openExisting(m.row)
   if(m.kind==='homeTask'){
    const proj=projects.find(x=>x.roots?.some(r=>norm(r.path)===norm(m.cwd)))
-   const next=make(crypto.randomUUID(),{cwd:m.cwd,projectId:proj?.id||null,name:m.text.trim().slice(0,42),model:m.model})
+   // Reuse only a conversation started from this project's start page.
+   // Never consume an unrelated sidebar draft or its attachments.
+   const prior=[...tabs.values()].find(tab=>tab.fromStart&&tab.cwd&&!path.relative(tab.cwd,m.cwd)&&!tab.provider&&!tab.workflow)
+   const next=prior||make(crypto.randomUUID(),{fromStart:true,cwd:m.cwd,projectId:proj?.id||null,name:m.text.trim().slice(0,42),model:m.model})
+   if(next.busy||next.dirty||next.attached.length||floats.has(next.key)){
+    select(next)
+    fail(next,Error(tr('此对话正在使用中，请在原标签继续。首页输入已保留。','Continue in the open chat. Your start page draft was kept.')))
+    return
+   }
    select(next)
    tell('preferences',{key:next.key,model:m.model,mode:m.readOnly?'ask':'agent'})
    if(m.model&&!models.some(x=>x.id===m.model))models.push({id:m.model,label:m.model})
-   await send(next,{...m,id:null});return
+   await send(next,{...m,id:next.id});return
   }
   if(m.kind==='new'){
    const next=make(crypto.randomUUID(),{...newBinding(a),name:tr('新对话 ','New chat ')+(++sequence),model:a.model,provider:a.provider,workflow:a.workflow})
