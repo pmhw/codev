@@ -3,36 +3,52 @@
 static EventHotKeyRef hotKey;
 static NSStatusItem *item;
 static BOOL restore;
-static void launch(void){
+static BOOL openedDocuments;
+static BOOL launchFiles(NSArray<NSString *> *files){
  NSString *root=[NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Codev"];
  NSString *bundle=[[NSBundle mainBundle].resourcePath stringByAppendingPathComponent:@"VSCodium.app"];
  NSString *path=[NSBundle bundleWithPath:bundle].executablePath;
- if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return;}
+ if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return NO;}
  NSString *assets=[NSBundle mainBundle].resourcePath;
- if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.15"]]){
+ if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.16"]]){
   NSTask *initTask=[NSTask new];
   initTask.executableURL=[NSURL fileURLWithPath:path];
   NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
   env[@"ELECTRON_RUN_AS_NODE"]=@"1";initTask.environment=env;
   initTask.arguments=@[[assets stringByAppendingPathComponent:@"bootstrap.cjs"],root];
   NSError *failure=nil;
-  if(![initTask launchAndReturnError:&failure]){[[NSAlert alertWithError:failure] runModal];return;}
+  if(![initTask launchAndReturnError:&failure]){[[NSAlert alertWithError:failure] runModal];return NO;}
   [initTask waitUntilExit];
-  if(initTask.terminationStatus!=0){NSAlert *alert=[NSAlert new];alert.messageText=@"Codev setup failed";[alert runModal];return;}
+  if(initTask.terminationStatus!=0){NSAlert *alert=[NSAlert new];alert.messageText=@"Codev setup failed";[alert runModal];return NO;}
  }
  NSTask *task=[NSTask new];
  task.executableURL=[NSURL fileURLWithPath:path];
  task.arguments=@[@"--user-data-dir",[root stringByAppendingPathComponent:@"data"],@"--extensions-dir",[root stringByAppendingPathComponent:@"extensions"],@"--new-window"];
- if(restore){task.arguments=[task.arguments subarrayWithRange:NSMakeRange(0,task.arguments.count-1)];restore=NO;}
+ if(files.count){
+  NSMutableArray *arguments=[[task.arguments subarrayWithRange:NSMakeRange(0,task.arguments.count-1)] mutableCopy];
+  [arguments addObject:@"--reuse-window"];
+  [arguments addObjectsFromArray:files];
+  task.arguments=arguments;
+ }else if(restore){task.arguments=[task.arguments subarrayWithRange:NSMakeRange(0,task.arguments.count-1)];restore=NO;}
  NSError *error=nil;
- if(![task launchAndReturnError:&error])[[NSAlert alertWithError:error] runModal];
+ if(![task launchAndReturnError:&error]){[[NSAlert alertWithError:error] runModal];return NO;}
+ return YES;
 }
+static void launch(void){launchFiles(@[]);}
 static OSStatus pressed(EventHandlerCallRef ref,EventRef event,void *data){
  launch();return noErr;
 }
 @interface Launcher:NSObject<NSApplicationDelegate>
 @end
 @implementation Launcher
+-(void)application:(NSApplication *)app openFiles:(NSArray<NSString *> *)files{
+ openedDocuments=YES;
+ BOOL ok=files.count && launchFiles(files);
+ [app replyToOpenOrPrint:ok?NSApplicationDelegateReplySuccess:NSApplicationDelegateReplyFailure];
+}
+-(void)applicationDidFinishLaunching:(NSNotification *)note{
+ if(!openedDocuments)launch();
+}
 -(BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible{restore=YES;launch();return NO;}
 -(void)openWindow:(id)sender{launch();}
 -(void)change:(NSMenuItem *)sender{
@@ -68,7 +84,7 @@ int main(void){
  InstallApplicationEventHandler(pressed,1,&type,NULL,NULL);
  [NSUserDefaults.standardUserDefaults registerDefaults:@{@"shortcut":@1}];
  [controller change:[menu itemAtIndex:1+[NSUserDefaults.standardUserDefaults integerForKey:@"shortcut"]]];
- restore=![NSProcessInfo.processInfo.arguments containsObject:@"--new-window"];launch();[NSApp run];
+ restore=![NSProcessInfo.processInfo.arguments containsObject:@"--new-window"];[NSApp run];
  }
  return 0;
 }

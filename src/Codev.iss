@@ -1,4 +1,4 @@
-#define Version "0.5.15"
+#define Version "0.5.16"
 [Setup]
 AppId={{AD8B503A-F8A0-4920-B939-93C8954C13F2}
 AppName=Codev
@@ -22,6 +22,7 @@ Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
+ChangesAssociations=yes
 VersionInfoVersion={#Version}.0
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
@@ -40,7 +41,10 @@ Source: "..\i18n\*"; DestDir: "{app}\i18n"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{userprograms}\Codev"; Filename: "{app}\Codev.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\Codev"; Filename: "{app}\Codev.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+[UninstallRun]
+Filename: "{app}\Codev.exe"; Parameters: "--unregister-files"; Flags: runhidden waituntilterminated; RunOnceId: "CodevRemoveFileTypes"
 [Run]
+Filename: "{app}\Codev.exe"; Parameters: "--register-files"; Flags: runhidden waituntilterminated
 Filename: "{app}\Codev.exe"; Description: "{cm:LaunchProgram,Codev}"; Flags: nowait postinstall skipifsilent
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

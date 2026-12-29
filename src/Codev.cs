@@ -9,7 +9,7 @@ using System.Globalization;
 using System.Text;
 using System.Collections.Generic;
 
-[assembly: System.Reflection.AssemblyVersion("0.5.15.0")]
+[assembly: System.Reflection.AssemblyVersion("0.5.16.0")]
 [assembly: System.Reflection.AssemblyProduct("Codev")]
 class Codev : Form {
  [DllImport("user32.dll", SetLastError=true)] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -184,6 +184,73 @@ class Codev : Form {
   };
   timer.Start();
  }
+ static string EditorArgs(){
+  return "--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"));
+ }
+ static string DocumentArgs(string[] args,int offset){
+  var files=new List<string>();
+  bool folder=false;
+  for(int i=offset;i<args.Length;i++){
+   if(String.IsNullOrWhiteSpace(args[i])||args[i].Contains("\""))continue;
+   string file=Path.GetFullPath(args[i]);
+   if(Directory.Exists(file))folder=true;
+   else if(!File.Exists(file))continue;
+   files.Add(Q(file.EndsWith("\\")?file+".":file));
+  }
+  if(files.Count==0)return null;
+  return EditorArgs()+(folder?" ":" --reuse-window ")+String.Join(" ",files);
+ }
+ const string progId="Codev.Document";
+ const string capabilities=@"Software\Codev\Capabilities";
+ const string classes=@"Software\Classes\";
+ static readonly string[] formats="txt md markdown log json jsonc jsonl yaml yml toml ini conf cfg env xml csv tsv html htm css scss less svg js jsx mjs cjs ts tsx vue svelte py pyw go rs java kt swift dart rb php lua sql sh ps1 bat cmd c h cpp hpp cs fs razor gradle properties gitignore editorconfig code-workspace".Split(' ');
+ [DllImport("shell32.dll")] static extern void SHChangeNotify(int id,uint flags,IntPtr a,IntPtr b);
+ static void SetAppValue(string key,string name,string value){
+  using(var k=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(key))k.SetValue(name,value);
+ }
+ static void RegisterFiles(bool remove){
+  var user=Microsoft.Win32.Registry.CurrentUser;
+  string exe=Application.ExecutablePath,cmd=Q(exe)+" --open "+Q("%1");
+  string app=classes+@"Applications\Codev.exe",doc=classes+progId,reg=@"Software\RegisteredApplications";
+  string[] menus={classes+@"*\shell\Codev",classes+@"Directory\shell\Codev"};
+  if(remove){
+   // A newer installation or a portable copy may now own the registration.
+   using(var k=user.OpenSubKey(doc+@"\shell\open\command"))
+    if(k==null||!String.Equals(k.GetValue("") as string,cmd,StringComparison.OrdinalIgnoreCase))return;
+   foreach(string ext in formats)using(var k=user.OpenSubKey(classes+"."+ext+@"\OpenWithProgids",true))
+    if(k!=null)k.DeleteValue(progId,false);
+   using(var k=user.OpenSubKey(reg,true))if(k!=null&&capabilities.Equals(k.GetValue("Codev")))k.DeleteValue("Codev",false);
+   foreach(string key in new[]{doc,app,capabilities,menus[0],menus[1]})user.DeleteSubKeyTree(key,false);
+  }else{
+   foreach(string key in new[]{app,doc}){
+    SetAppValue(key,"","Codev");
+    SetAppValue(key,"FriendlyAppName","Codev");
+    SetAppValue(key+@"\DefaultIcon","",Q(exe)+",0");
+    SetAppValue(key+@"\shell\open\command","",cmd);
+   }
+   SetAppValue(capabilities,"ApplicationName","Codev");
+   SetAppValue(capabilities,"ApplicationIcon",Q(exe)+",0");
+   SetAppValue(capabilities,"ApplicationDescription",Lang().StartsWith("zh")?"代码和文本编辑器":"Code and text editor");
+   foreach(string ext in formats){
+    SetAppValue(app+@"\SupportedTypes","."+ext,"");
+    SetAppValue(capabilities+@"\FileAssociations","."+ext,progId);
+    SetAppValue(classes+"."+ext+@"\OpenWithProgids",progId,"");
+   }
+   foreach(string key in menus){
+    SetAppValue(key,"",Lang().StartsWith("zh")?"使用 Codev 打开":"Open with Codev");
+    SetAppValue(key,"Icon",Q(exe)+",0");
+    SetAppValue(key+@"\command","",cmd);
+   }
+   SetAppValue(reg,"Codev",capabilities);
+  }
+  SHChangeNotify(0x08000000,0,IntPtr.Zero,IntPtr.Zero);
+ }
+ static void DefaultApps(){
+  try{
+   RegisterFiles(false);
+   Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=Codev"){UseShellExecute=true});
+  }catch(Exception e){Log(e.Message);}
+ }
  static void ResumeEditor(){
   // EnumWindows enumerates top-level windows in z-order.
   IntPtr h=FindEditor(null);
@@ -193,7 +260,7 @@ class Codev : Form {
    return;
   }
   // With no explicit folder or --new-window the engine restores its own session.
-  StartEditor("--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions")));
+  StartEditor(EditorArgs());
  }
  static void Open(int mode){
   try{
@@ -208,7 +275,7 @@ class Codev : Form {
     }
     if(mode==2&&(path==null||!Directory.Exists(path)))return;
    }
-   string args="--locale="+Lang()+" --user-data-dir "+Q(Path.Combine(profile,"data"))+" --extensions-dir "+Q(Path.Combine(profile,"extensions"))+(path==null?" --new-window":"");
+   string args=EditorArgs()+(path==null?" --new-window":"");
    Guid tid;
    if(path!=null&&Guid.TryParse(thread,out tid)){
     string request=Path.Combine(profile,"focus-request.txt");
@@ -237,7 +304,7 @@ class Codev : Form {
   shift=new MenuItem("Ctrl + Shift + N",delegate{Bind("shift");});
   alt=new MenuItem("Ctrl + Alt + N",delegate{Bind("alt");});
   off=new MenuItem(labels[3],delegate{Bind("off");});
-  var menu=new ContextMenu(new MenuItem[]{new MenuItem(labels[0]+"    Ctrl + Alt + O",delegate{Open(1);}),new MenuItem(labels[1]+"    Ctrl + Alt + P",delegate{Open(2);}),new MenuItem(labels[2],delegate{Open(0);}),new MenuItem("-"),shift,alt,off,new MenuItem("-"),new MenuItem(labels[4],delegate{Application.ExitThread();})});
+  var menu=new ContextMenu(new MenuItem[]{new MenuItem(labels[0]+"    Ctrl + Alt + O",delegate{Open(1);}),new MenuItem(labels[1]+"    Ctrl + Alt + P",delegate{Open(2);}),new MenuItem(labels[2],delegate{Open(0);}),new MenuItem("-"),shift,alt,off,new MenuItem("-"),new MenuItem(Lang().StartsWith("zh")?"设置默认应用…":"Set default apps…",delegate{DefaultApps();}),new MenuItem(labels[4],delegate{Application.ExitThread();})});
   tray=new NotifyIcon{Text="Codev",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),ContextMenu=menu,Visible=true};
   tray.DoubleClick+=delegate{try{ResumeEditor();}catch(Exception e){Failure(e);}};
   Bind(File.Exists(pref)?File.ReadAllText(pref):"shift");
@@ -248,31 +315,40 @@ class Codev : Form {
  protected override void Dispose(bool disposing){if(disposing&&tray!=null){for(int i=1;i<4;i++)UnregisterHotKey(Handle,i);tray.Dispose();tray=null;}base.Dispose(disposing);}
  [STAThread] static int Main(string[] args){
   if(args.Length==2&&args[0]=="--window-menu"){try{return RegisterWindowMenu(args[1]);}catch{return 1;}}
+  if(args.Length==1&&(args[0]=="--register-files"||args[0]=="--unregister-files")){
+   try{RegisterFiles(args[0]=="--unregister-files");return 0;}catch(Exception e){Log(e.Message);return 1;}
+  }
   setupOnly=args.Length>0&&args[0]=="--setup";
   try{return Run(args);}catch(Exception ex){Failure(ex);return 1;}
  }
  static int Run(string[] args){
   Application.EnableVisualStyles();
   Directory.CreateDirectory(profile);
-  Log("Codev 0.5.15, "+Environment.OSVersion+", root="+root);
+  Log("Codev 0.5.16, "+Environment.OSVersion+", root="+root);
   foreach(string item in new[]{"engine/VSCodium.exe","engine/resources/app/product.json","bootstrap.cjs","settings.json","assistant/package.json","languages/package.json","codex-chat/package.json"}){
    if(!File.Exists(Path.Combine(root,item)))throw new FileNotFoundException("Missing: "+item);
   }
   LoadLabels();
-  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.15"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
+  if(setupOnly||!File.Exists(Path.Combine(profile,".codev-0.5.16"))||!File.Exists(Path.Combine(profile,"extensions","extensions.json"))){
    var init=new ProcessStartInfo(engine,Q(Path.Combine(root,"bootstrap.cjs"))+" "+Q(profile)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
    init.EnvironmentVariables["ELECTRON_RUN_AS_NODE"]="1";
    using(var proc=Process.Start(init)){
     var errors=proc.StandardError.ReadToEndAsync();
     if(!proc.WaitForExit(120000)){proc.Kill();throw new TimeoutException("Codev setup timed out.");}
-    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.15"))){
+    if(proc.ExitCode!=0||!File.Exists(Path.Combine(profile,".codev-0.5.16"))){
      if(errors.Wait(2000))Log(errors.Result);
      throw new Exception("Codev setup failed: "+proc.ExitCode);
     }
     Log("Profile initialized.");
    }
   }
-  if(setupOnly)return 0;
+  if(setupOnly){
+   // In-place updates run --setup without replaying the installer registry step.
+   if(File.Exists(Path.Combine(root,"unins000.exe"))){
+    try{RegisterFiles(false);}catch(Exception ex){Log(ex.Message);}
+   }
+   return 0;
+  }
   string arg=args.Length>0?args[0]:"";
   if(arg=="--test"){
    var rows=ReadThreads();string report=Lang()+" "+rows.Count;
@@ -283,6 +359,11 @@ class Codev : Form {
   bool first;
   using(var mutex=new Mutex(true,"Local\\CodevLauncher_v2",out first)){
    if(arg==""||arg=="--restore")ResumeEditor();
+   else if(arg=="--open"||!arg.StartsWith("--")){
+    string documents=DocumentArgs(args,arg=="--open"?1:0);
+    if(documents==null){Log("No valid document path");return 2;}
+    started=StartEditor(documents);
+   }
    else if(arg!="--tray")Open(arg=="--codex"?1:arg=="--pick"?2:0);
    if(first){using(var app=new Codev()){Application.Run();}}
   }
