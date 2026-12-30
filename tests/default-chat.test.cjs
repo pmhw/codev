@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const path=require('node:path'),fs=require('node:fs')
 const entry=require.resolve('../codex-chat/index.js'),load=require('node:module').createRequire(entry)
 const root=path.dirname(entry)
-async function setup(t,{empty=false,saved,confirm=false}={}){
+async function setup(t,{empty=false,saved,confirm=false,api}={}){
  let provider,post,writer,locked=false,prompts=0
  const messages=[],calls=[],threads=new Map(),settings=new Map([['codev.tabs.v1',saved]])
  if(saved)threads.set(saved.homeId,{id:saved.homeId,cwd:root,turns:[]})
@@ -32,9 +32,18 @@ async function setup(t,{empty=false,saved,confirm=false}={}){
  commands:{registerCommand:noop,executeCommand:async()=>{}},Uri:{joinPath:()=>''},StatusBarAlignment:{Right:1},
  window:{showInformationMessage:noop,registerWebviewViewProvider:(_,p)=>provider=p,createStatusBarItem:()=>({show:noop})}}
  const mocks={vscode:v,'./server':Server,'./dialogs':()=>({confirm:async(_,opts,yes)=>{prompts++;return confirm?yes:undefined}}),'./ssh':{register:noop},'./project-actions':{actions:noop},'./commit-message':noop,'./team':()=>()=>false,'./home':()=>noop,'./update':{updater:noop}}
+ if(api){
+  v.window.showOpenDialog=async()=>[v.Uri.file(entry)]
+  v.Uri.file=fsPath=>({scheme:'file',fsPath})
+  Object.assign(v.workspace,api.workspace)
+  mocks['./provider-chat']={entries:()=>[{provider:'p',id:'api:p:m',label:'m'}],complete:api.complete}
+  mocks['./team-library']=()=>({key:async()=>''})
+  mocks['./project-actions']={actions:()=>({open:()=>({start:noop,recall:noop}),scope:noop})}
+  mocks['./provider-agent']={run:api.run}
+ }
  const mod={}
  new Function('require','module','setInterval',fs.readFileSync(entry,'utf8'))(k=>mocks[k]||load(k),mod,noop)
- const ctx={extensionPath:root,subscriptions:[],globalState:{get:(k,d)=>k==='shown'||d},workspaceState:{get:k=>settings.get(k),update:(k,val)=>settings.set(k,val)}}
+ const ctx={extensionPath:root,subscriptions:[],globalState:{get:(k,d)=>api&&k==='codev.connections.v1'?[{id:'p',base:'https://example.com/v1'}]:k==='shown'||d},workspaceState:{get:k=>settings.get(k),update:(k,val)=>settings.set(k,val)}}
  mod.exports.activate(ctx)
  t.after(()=>ctx.subscriptions.forEach(s=>s?.dispose?.()))
  provider.resolveWebviewView({visible:true,onDidDispose:noop,webview:{asWebviewUri:()=>'',onDidReceiveMessage:f=>post=f,postMessage:m=>messages.push(m)}})
@@ -45,7 +54,7 @@ async function setup(t,{empty=false,saved,confirm=false}={}){
   await post({kind,key:current().key,id:current().id,cwd:root,text:'next'})
   if(writer)writer.notify('turn/completed',{threadId:writer.ownedId,turn:writer.turn})
  }
- return {post,send,current,calls,lock:value=>locked=value,prompts:()=>prompts,turns:()=>calls.filter(c=>c[0]==='turn/start').map(c=>c[1])}
+ return {workspace:v.workspace,post,send,current,messages,calls,lock:value=>locked=value,prompts:()=>prompts,turns:()=>calls.filter(c=>c[0]==='turn/start').map(c=>c[1])}
 }
 test('default sends reuse the same thread, plus starts a separate thread',async t=>{
  const x=await setup(t)
@@ -80,4 +89,67 @@ test('confirmed branch stays selected after completion and receives the follow-u
  await x.send()
  assert.deepEqual(x.turns(),['chat-0','chat-1','chat-1'])
  assert.equal(x.calls.filter(([k])=>k==='thread/fork').length,1)
+})
+async function thirdParty(t,{grant=false,empty=false}={}){
+ const counts={trust:0,ask:0,agent:0}
+ const workspace={isTrusted:false,getWorkspaceFolder:()=>({uri:{scheme:'file',fsPath:root}}),
+  async requestWorkspaceTrust(){counts.trust++;if(grant)this.isTrusted=true;return grant}}
+ const api={workspace,complete:async(a,k,h,s,chunk)=>{counts.ask++;chunk('ok')},run:async()=>{counts.agent++;return 'done'}}
+ const x=await setup(t,{api,empty})
+ await x.post({kind:'switchService',model:'api:p:m',key:'home'})
+ const send=readOnly=>x.post({kind:'send',key:x.current().key,id:null,text:'hello',model:'api:p:m',readOnly})
+ return {...x,counts,send}
+}
+test('restricted third-party Ask sends text without project trust or tools',async t=>{
+ const x=await thirdParty(t)
+ await x.send(true)
+ assert.deepEqual(x.counts,{trust:0,ask:1,agent:0})
+})
+test('Agent waits for editor trust once then reuses it on follow-up',async t=>{
+ const x=await thirdParty(t,{grant:true})
+ await x.send(false);await x.send(false)
+ assert.deepEqual(x.counts,{trust:1,ask:0,agent:2})
+})
+test('declining trust keeps the draft and never falls back to sending',async t=>{
+ const x=await thirdParty(t)
+ await x.send(false)
+ assert.deepEqual(x.counts,{trust:1,ask:0,agent:0})
+ assert.equal(x.messages.at(-1).kind,'retry')
+ assert.ok(!x.messages.some(m=>m.kind==='accepted'))
+})
+test('an empty window explains the missing folder without requesting trust',async t=>{
+ const x=await thirdParty(t,{empty:true})
+ await x.send(false)
+ assert.match(x.messages.findLast(m=>m.kind==='failure').text,/project folder/)
+ assert.deepEqual(x.counts,{trust:0,ask:0,agent:0})
+})
+test('Ask with a file still requires trust and retains the attachment on denial',async t=>{
+ const x=await thirdParty(t)
+ await x.post({kind:'attach',key:x.current().key})
+ await x.send(true)
+ assert.deepEqual(x.counts,{trust:1,ask:0,agent:0})
+ assert.equal(x.messages.findLast(m=>m.kind==='attachments').items.length,1)
+ assert.equal(x.messages.at(-1).kind,'retry')
+})
+test('changing workspace during grant blocks the Agent request',async t=>{
+ const x=await thirdParty(t)
+ x.workspace.requestWorkspaceTrust=async()=>{
+  x.workspace.getWorkspaceFolder=()=>undefined
+  x.workspace.isTrusted=true
+  return true
+ }
+ await x.send(false)
+ assert.equal(x.counts.agent,0)
+ assert.match(x.messages.findLast(m=>m.kind==='failure').text,/project linked/)
+ assert.equal(x.messages.at(-1).kind,'retry')
+})
+test('trust request follows confirmed editor state when the response arrives late',async()=>{
+ const request=load('./workspace-trust')
+ let notify,count=0
+ const workspace={isTrusted:false,onDidGrantWorkspaceTrust:f=>{notify=f},async requestWorkspaceTrust(){
+  count++;setImmediate(()=>{this.isTrusted=true;notify()});return true
+ }}
+ const ask=()=>request({workspace},(_,en)=>en)
+ assert.deepEqual(await Promise.all([ask(),ask()]),[true,true])
+ assert.equal(count,1)
 })

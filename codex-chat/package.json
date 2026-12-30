@@ -1,7 +1,7 @@
 {
   "name": "codex-chat",
   "publisher": "codev",
-  "version": "0.5.16",
+  "version": "0.5.17",
   "displayName": "Codev · Codex",
   "engines": {
     "vscode": "^1.120.0"
@@ -18,7 +18,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Chat history is available. Sending requires workspace trust."
+      "description": "Text-only API chat is available. Project tools and attachments require workspace trust."
     }
   },
   "contributes": {

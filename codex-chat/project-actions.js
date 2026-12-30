@@ -22,7 +22,9 @@ async function review(agent,key,task,signal){
 function actions(v,ctx,dialog,t){
  function open(a){
   const ws=v.workspace,folder=a.cwd&&ws.getWorkspaceFolder(v.Uri.file(a.cwd))
-  if(!ws.isTrusted||!ctx.storageUri||folder?.uri.scheme!=='file')throw Error(t('请打开绑定的受信任项目','Open a trusted bound workspace'))
+  if(!ws.isTrusted)throw Error(t('请先信任当前工作区','Workspace trust required'))
+  if(folder?.uri.scheme!=='file')throw Error(t('请打开此对话绑定的本地项目','Open the local project linked to this chat'))
+  if(!ctx.storageUri)throw Error(t('项目记录暂不可用，请重新打开项目文件夹。','Project storage unavailable. Reopen the project folder.'))
   const rel=path.relative(fs.realpathSync(folder.uri.fsPath),fs.realpathSync(a.cwd))
   if(path.isAbsolute(rel)||rel==='..'||rel.startsWith('..'+path.sep))throw Error('Project mismatch')
   return journal.project(ctx.storageUri.fsPath,a.cwd)

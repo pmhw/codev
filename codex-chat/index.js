@@ -95,23 +95,31 @@ function activate(ctx){
   await ctx.workspaceState.update(require('./project-index').key,undefined)
   return true
  }))
+
+ // Ask can run without any workspace access. Keep attachments and tools
+ // behind the editor's trust gate, including plans that inspect a project.
+ const chatOnly=(a,m)=>!!a.provider&&!a.workflow&&m.readOnly===true&&!m.approvedPlan&&!a.attached.length&&(!m.planning||!a.cwd)
+ function projectRoot(a){
+  const ws=v.workspace
+  if(!a.cwd||!ws.workspaceFolders?.length)throw Error(tr('Agent 需要打开项目文件夹。仅聊天请切换到 Ask。','Open a project folder for Agent or switch to Ask for chat only.'))
+  const folder=ws.getWorkspaceFolder(v.Uri.file(a.cwd))
+  if(folder?.uri.scheme!=='file')throw Error(tr('此对话绑定的目录不在当前工作区，请打开原项目或切换到 Ask。','Open the project linked to this chat or switch to Ask.')+' '+a.cwd)
+  const root=fs.realpathSync(a.cwd),rel=path.relative(fs.realpathSync(folder.uri.fsPath),root)
+  if(path.isAbsolute(rel)||rel==='..'||rel.startsWith('..'+path.sep))throw Error(tr('对话目录指向工作区外，已保留草稿。','Chat path resolves outside the workspace. Draft kept.'))
+  return root
+ }
  async function providerAgent(a,agent,key,history,signal,response,requestText,context,planning=false){
-  const bound=()=>{
-   if(!a.cwd||!v.workspace.isTrusted)return false
-   const folder=v.workspace.getWorkspaceFolder(v.Uri.file(a.cwd))
-   if(folder?.uri.scheme!=='file')return false
-   const rel=path.relative(fs.realpathSync(folder.uri.fsPath),fs.realpathSync(a.cwd))
-   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
-  }
-  if(planning&&!bound())return require('./plan-mode').chatOnly(agent,key,history,signal,zh)
-  if(!bound())throw Error(tr('请先打开对应的受信任项目','Open the matching trusted folder'))
+  if(planning&&!a.cwd)return require('./plan-mode').chatOnly(agent,key,history,signal,zh)
+  const root=projectRoot(a)
+  const bound=()=>v.workspace.isTrusted&&projectRoot(a)===root
+  if(!bound())throw Error(tr('工作区信任状态已变化，请重试。','Workspace trust changed. Please retry.'))
   const jobs=new Map()
   const scope=crypto.createHash('sha256').update(JSON.stringify([fs.realpathSync(a.cwd),agent.provider,require('./team-engine').endpoint(agent.base),agent.model])).digest('hex')
   let taskEpoch=-1
   const approve=async job=>{
    signal.throwIfAborted()
    if(planning&&(job.edit||job.shell))return false
-   if(!bound()||fs.realpathSync(a.cwd)!==job.root)return false
+   if(!bound()||root!==job.root)return false
    const allowed=ctx.workspaceState.get(grantKey,{})?.[scope]
    if(taskEpoch===grantEpoch||allowed==='always'||allowed==='reads'&&!job.edit&&!job.shell)return true
    const epoch=grantEpoch
@@ -124,11 +132,11 @@ function activate(ctx){
      reason:tr('操作结果会发送至此第三方接口。请确认操作和数据范围。','Results go to this provider. Review the operation and data.'),
      command:job.summary,batch:true,endpoint:agent.base
     })
-    if(signal.aborted||epoch!==grantEpoch||!v.workspace.isTrusted)return false
+    if(signal.aborted||epoch!==grantEpoch||!bound())return false
     if(choice==='task'){taskEpoch=epoch;return true}
     if(choice==='always'||choice==='reads'&&!job.edit&&!job.shell){
      await ctx.workspaceState.update(grantKey,{...ctx.workspaceState.get(grantKey,{}),[scope]:choice})
-     return !signal.aborted&&epoch===grantEpoch
+     return !signal.aborted&&epoch===grantEpoch&&bound()
     }
     return choice===true
    }finally{signal.removeEventListener('abort',cancel)}
@@ -173,7 +181,9 @@ function activate(ctx){
   if(a.busy||m.id!==a.id||typeof m.text!=='string'||(!m.text.trim()&&!a.attached.length))return show(a)
   const opt=apiOption(m.model),record=records().find(p=>p.id===a.provider)
   if(!record||!opt||opt.provider!==a.provider)throw Error(tr('请重新选择已启用的 API 模型。','Select an enabled API model.'))
-  if(!v.workspace.isTrusted)throw Error(tr('请先确认工作区可信。','Workspace trust required.'))
+  const plain=chatOnly(a,m)
+  if(!plain&&!v.workspace.isTrusted)throw Error(tr('未授予工作区信任，草稿已保留。','Trust not granted. Draft kept.'))
+  const project=(m.readOnly===false||(m.planning&&a.cwd))?projectRoot(a):null
   const agent={source:'api',provider:record.id,base:record.base,model:opt.label}
   const controller=a.apiController=new AbortController()
   a.busy=true;a.error='';a.model=opt.id
@@ -199,7 +209,7 @@ function activate(ctx){
    const content=text.filter(Boolean).join('\n\n')
    if(content)parts.unshift({type:'text',text:content})
    const history=[],context=apiContext.context(a.rows)
-   let remaining=images.length?0:3
+   let remaining=images.length||!v.workspace.isTrusted?0:3
    for(const r of apiContext.dialogue(a.rows)){
     const pics=[]
     for(const img of (r.images||[]).slice(0,remaining)){
@@ -209,6 +219,7 @@ function activate(ctx){
     if(m.approvedPlan&&r.itemId===m.approvedPlan)r.text=a.rows.at(-1).text
     if(r.text||pics.length)history.unshift({role:r.type==='user'?'user':'assistant',content:pics.length?[...(r.text?[{type:'text',text:r.text}]:[]),...pics]:r.text})
    }
+   if(!plain&&(!v.workspace.isTrusted||project&&projectRoot(a)!==project))throw Error(tr('项目已变化，未发送。','Project changed. Not sent.'))
    history.push({role:'user',content:images.length?parts:content})
    signal.throwIfAborted()
    a.turn=crypto.randomUUID()
@@ -1111,15 +1122,19 @@ function activate(ctx){
    return a.queue.submit(m)
   }
   if(m.kind==='send'){
-   if(!a.workflow&&!v.workspace.isTrusted){
-    if(a.trustPending)return
+   if(a.trustPending)return
+   const requestedRoot=a.provider&&!a.workflow&&(m.readOnly===false||(m.planning&&a.cwd))?projectRoot(a):null
+   if(!a.workflow&&!chatOnly(a,m)&&!v.workspace.isTrusted){
     const cwd=a.cwd,attachments=a.attached.slice(),provider=a.provider
     a.trustPending=true
     try{
      const granted=await require('./workspace-trust')(v,tr)
-     if(!granted){tell('retry',{key:a.key});return}
+     if(!granted){
+      if(a.provider)fail(a,Error(tr('未授权，消息未发送。草稿已保留，纯文字聊天可切换到 Ask。','Trust not granted. Draft kept. Switch to Ask for text-only chat.')))
+      tell('retry',{key:a.key});return
+     }
      if(disposed||tabs.get(a.key)!==a||!displayed(a.key)||m.id!==a.id||a.cwd!==cwd||a.busy||
-        a.provider!==provider||a.workflow||attachments.length!==a.attached.length||attachments.some((x,i)=>x!==a.attached[i])){
+        a.provider!==provider||a.workflow||(requestedRoot&&projectRoot(a)!==requestedRoot)||attachments.length!==a.attached.length||attachments.some((x,i)=>x!==a.attached[i])){
       tell('retry',{key:a.key});return
      }
     }finally{a.trustPending=false}

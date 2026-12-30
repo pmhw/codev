@@ -10,7 +10,7 @@ static BOOL launchFiles(NSArray<NSString *> *files){
  NSString *path=[NSBundle bundleWithPath:bundle].executablePath;
  if(!path){NSAlert *a=[NSAlert new];a.messageText=@"未找到 VSCodium 引擎";[a runModal];return NO;}
  NSString *assets=[NSBundle mainBundle].resourcePath;
- if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.16"]]){
+ if(![[NSFileManager defaultManager] fileExistsAtPath:[root stringByAppendingPathComponent:@".codev-0.5.17"]]){
   NSTask *initTask=[NSTask new];
   initTask.executableURL=[NSURL fileURLWithPath:path];
   NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
